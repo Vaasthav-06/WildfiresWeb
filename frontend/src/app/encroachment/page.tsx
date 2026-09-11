@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Eye,
   EyeOff,
+  Grid,
   Layers,
   ScanSearch,
   ChevronRight,
@@ -66,6 +67,7 @@ export default function EncroachmentPage() {
   const [availableYears, setAvailableYears] = useState<number[]>([DEFAULT_BEFORE, DEFAULT_AFTER]);
   const [activeLayer, setActiveLayer]       = useState<LayerKey>("truecolor");
   const [showEncroachment, setShowEncroachment] = useState(true);
+  const [showGrid, setShowGrid]             = useState(false);
   const [panelOpen, setPanelOpen]           = useState(false);
   const [analysis, setAnalysis]             = useState<AnalysisResult | null>(null);
   const [changeFeatures, setChangeFeatures] = useState<ChangeFeature[]>([]);
@@ -170,6 +172,7 @@ export default function EncroachmentPage() {
         region={activeRegion}
         indexTileUrl={indexTileUrl}
         showEncroachment={showEncroachment}
+        showGrid={showGrid}
         changeFeatures={changeFeatures}
         activeLayer={activeLayer}
         beforeYear={beforeYear}
@@ -210,6 +213,20 @@ export default function EncroachmentPage() {
         )}
 
         <div className="ml-auto flex items-center gap-2">
+          {/* Toggle 400m Grid */}
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setShowGrid((v) => !v)}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[12px] font-semibold shadow-sm ring-1 transition-all ${
+              showGrid
+                ? "bg-sky-500/90 text-white ring-sky-400/50"
+                : "bg-white/8 text-white/60 ring-white/10 hover:ring-white/20"
+            }`}
+          >
+            <Grid className="h-4 w-4" />
+            Grid {showGrid ? "On" : "Off"}
+          </motion.button>
+
           {/* Toggle encroachment polygons */}
           <motion.button
             whileTap={{ scale: 0.95 }}

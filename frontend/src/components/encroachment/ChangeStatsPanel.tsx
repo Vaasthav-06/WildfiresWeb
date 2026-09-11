@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Download,
   Info,
   LoaderCircle,
   Shield,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { RegionConfig } from "./encroachmentData";
+import { api } from "@/lib/constants";
 
 // ── Types mirroring the backend response ────────────────────────────────────
 
@@ -162,7 +164,7 @@ export default function ChangeStatsPanel({
             {!loading && analysis && (
               <>
                 {/* Hero metric */}
-                <section className="rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-[#090c12] p-5 text-white shadow-inner shadow-black/30">
+                <section className="relative rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-[#090c12] p-5 text-white shadow-inner shadow-black/30">
                   <p className="mb-2 text-[11px] font-bold uppercase tracking-[.15em] text-slate-400">
                     Forest-loss candidates ({analysis.before_year} → {analysis.after_year})
                   </p>
@@ -172,9 +174,19 @@ export default function ChangeStatsPanel({
                     </strong>
                     <span className="pb-1 text-lg font-bold text-slate-400">ha</span>
                   </div>
-                  <p className="mt-2 text-xs text-slate-400">
-                    {analysis.summary.candidate_zones} mapped area(s) · field verification required
-                  </p>
+                  <div className="mt-3 flex items-center justify-between">
+                    <p className="text-xs text-slate-400">
+                      {analysis.summary.candidate_zones} mapped area(s) · field verification required
+                    </p>
+                    <a
+                      href={api(`/api/v1/encroachment/${region.id}/export?before=${analysis.before_year}&after=${analysis.after_year}`)}
+                      download
+                      className="flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-[11px] font-bold text-sky-300 ring-1 ring-sky-400/30 transition-all hover:bg-sky-500/30 hover:text-white"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export
+                    </a>
+                  </div>
                 </section>
 
                 {/* Mean change signals */}

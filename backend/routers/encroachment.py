@@ -10,6 +10,7 @@ GET  /api/v1/encroachment/{region}/{year}/index/{layer}/{z}/{x}/{y}.png
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query, Response
+import json
 
 from backend.services.encroachment import (
     ImageryUnavailable,
@@ -58,6 +59,30 @@ def get_analysis(region: str, before: int = Query(...), after: int = Query(...))
                 "available_years": available_years(region),
             },
         ) from exc
+
+
+@router.get("/{region}/export")
+def export_analysis(region: str, before: int = Query(...), after: int = Query(...)):
+    """Export encroachment candidates as GeoJSON."""
+    if region not in REGIONS:
+        raise HTTPException(404, "Unknown case-study region")
+    try:
+        data = analyse(region, before, after)
+        geojson = {
+            "type": "FeatureCollection",
+            "features": data["features"]
+        }
+        return Response(
+            content=json.dumps(geojson),
+            media_type="application/geo+json",
+            headers={
+                "Content-Disposition": f'attachment; filename="{region}_encroachment_{before}_{after}.geojson"'
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ImageryUnavailable as exc:
+        raise HTTPException(424, str(exc)) from exc
 
 
 @router.get("/{region}/imagery/{year}/{z}/{x}/{y}.png")

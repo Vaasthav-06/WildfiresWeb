@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { RegionConfig } from "./encroachmentData";
@@ -85,6 +85,7 @@ interface Props {
   region: RegionConfig;
   indexTileUrl: string | null;
   showEncroachment: boolean;
+  showGrid: boolean;
   changeFeatures: ChangeFeature[];
   activeLayer: LayerKey;
   beforeYear: number;
@@ -95,6 +96,7 @@ export default function EncroachmentMap({
   region,
   indexTileUrl,
   showEncroachment,
+  showGrid,
   changeFeatures,
   activeLayer,
   beforeYear,
@@ -106,6 +108,9 @@ export default function EncroachmentMap({
   const indexLayerRef = useRef<L.TileLayer | null>(null);
   const boundaryRef   = useRef<L.Layer | null>(null);
   const changeRef     = useRef<L.LayerGroup | null>(null);
+  const gridRef       = useRef<L.Layer | null>(null);
+  const [boundaryFeatures, setBoundaryFeatures] = useState<GeoJSON.Feature[] | null>(null);
+
   // Suppress unused-var warning for activeLayer and beforeYear — they're
   // consumed by the parent but kept in Props for potential future use here.
   void activeLayer;
@@ -169,6 +174,7 @@ export default function EncroachmentMap({
 
     const renderBoundary = (features: unknown[]) => {
       if (!features || features.length === 0) return;
+      setBoundaryFeatures(features as GeoJSON.Feature[]);
       const layer = L.geoJSON(features as GeoJSON.Feature[], {
         style: {
           color: region.multiYearScreening ? "#FB923C" : "#22C55E",
@@ -254,6 +260,33 @@ export default function EncroachmentMap({
     group.addTo(map);
     changeRef.current = group;
   }, [changeFeatures, showEncroachment]);
+
+  // ── Grid overlay ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    gridRef.current?.removeFrom(map);
+    if (!showGrid || !boundaryFeatures?.length) return;
+
+    import("@turf/turf").then((turf) => {
+      const featureCollection = turf.featureCollection(boundaryFeatures);
+      const bbox = turf.bbox(featureCollection);
+      const grid = turf.squareGrid(bbox, 0.4, { units: "kilometers" });
+
+      const layer = L.geoJSON(grid, {
+        style: {
+          color: "#0ea5e9",
+          weight: 1,
+          fillOpacity: 0,
+          opacity: 0.3,
+          dashArray: "4 4",
+        },
+        interactive: false,
+      });
+      layer.addTo(map);
+      gridRef.current = layer;
+    }).catch(err => console.error("Failed to load turf for grid:", err));
+  }, [showGrid, boundaryFeatures]);
 
   return <div ref={containerRef} className="absolute inset-0 z-0" />;
 }
