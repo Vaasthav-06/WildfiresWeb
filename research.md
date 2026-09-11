@@ -179,13 +179,32 @@ Pixels passing consensus are mapped into transition classes:
 - **Class 5 (Burn Disturbance Scar):** Active scorch scar, $\Delta\text{NBR} \ge 0.20$.
 
 #### 4. Kukrail Multi-Year Encroachment Screening Pipeline (2021–2026)
-In Kukrail Reserve Forest, where land pressure is cumulative and incremental, we implement a specialized multi-temporal screening pipeline:
-- **Annual Harmonized Baseline:** Sentinel-2 Surface Reflectance annual median composites for each year from 2021 through 2026.
-- **Persistent Loss Tracking:** Tracks repeated annual canopy decline relative to the 2021 pre-encroachment baseline across consecutive observation years ($P \ge 2$, $P \ge 3$).
-- **3-Tier Evidence Hierarchy:**
-  - **Tier 1 (Moderate Priority — Amber):** Score 5–7; single-cycle canopy loss or moderate bare soil exposure.
-  - **Tier 2 (High Priority — Orange):** Score 8–10; multi-year loss with elevated $\Delta\text{NDBI} > 0.05$ or reduced tree probability.
-  - **Tier 3 (Very High Priority — Crimson Red):** Score $\ge 11$; confirmed built-up spectral signature ($\Delta\text{BSI} \ge 0.08$, Dynamic World built-up probability increase $> 0.15$, persistent canopy removal across $\ge 3$ years).
+In Kukrail Reserve Forest, where land pressure is cumulative, incremental, and peri-urban, we implement a specialized multi-temporal screening pipeline:
+- **Annual Harmonized Baseline:** Sentinel-2 Surface Reflectance annual median composites for each year from 2021 through 2026, filtered to clear-sky observations (SCL mask excluding cloud, shadow, and snow/ice).
+- **Persistent Loss Tracking:** Tracks repeated annual canopy decline relative to the 2021 pre-encroachment baseline across consecutive observation years ($P \ge 2$, $P \ge 3$ years showing $\Delta\text{NDVI} < -0.10$).
+- **Heuristic Evidence Scoring ($S \in [0, 13]$):** To synthesize multiple correlated change indicators without premature probability assumptions, each candidate pixel is scored against ten binary rules spanning spectral loss, built-up expansion, and temporal persistence:
+
+| Indicator Symbol | Physical Condition at Pixel | Description | Points |
+|---|---|---|:---:|
+| $L$ | $\Delta\text{NDVI} < -0.10$ | Primary vegetation canopy loss | 2 |
+| $L_2$ | $\Delta\text{NDVI} < -0.20$ | Severe vegetation canopy loss | 1 |
+| $N$ | $\Delta\text{NDBI} > 0.05$ | Normalized Difference Built-up Index increase | 1 |
+| $B$ | $\Delta b > 0.10$ | Dynamic World built probability increase | 2 |
+| $U$ | $b_{2026} > 0.25$ | Current terminal built-up signal | 1 |
+| $U_2$ | $b_{2026} > 0.40$ | Strong current terminal built-up signal | 1 |
+| $T$ | $D_t > 0.15$ | Dynamic World tree probability decline | 1 |
+| $R$ | $\Delta r > 0.10$ | Dynamic World bare soil probability increase | 1 |
+| $P_2$ | $P \ge 2$ | Repeated loss across $\ge 2$ observation years | 2 |
+| $P_3$ | $P \ge 3$ | Sustained loss across $\ge 3$ observation years | 1 |
+| **Total Maximum** | — | **Sum of all evidence conditions** | **13** |
+
+- **Candidate Rule & 3-Tier Evidence Hierarchy:**
+  A pixel is admitted as an encroachment candidate if it exhibits vegetation loss ($\Delta\text{NDVI} < -0.10$), satisfies a built/bare signal condition, exhibits either repeated loss or tree decline, and achieves a cumulative score $S \ge 5$. Retained candidates are classified into three operational evidence tiers:
+  - **Tier 1 (Moderate Evidence — Amber/Yellow):** Score $5 \le S \le 6$; single-cycle canopy loss or moderate bare soil exposure.
+  - **Tier 2 (High Evidence — Orange):** Score $7 \le S \le 8$; multi-year loss accompanied by bare ground preparation or tree probability decline.
+  - **Tier 3 (Very High Evidence — Crimson Red):** Score $9 \le S \le 13$; confirmed built-up spectral signature ($\Delta b > 0.10$, $b_{2026} > 0.40$), persistent canopy removal ($P \ge 3$), and strong negative $\Delta\text{NDVI}$.
+- **Patch Vectorization and Noise Filtering:** Candidate pixels are clustered using 8-connectivity. Groups containing fewer than 5 pixels ($< 500\text{ m}^2 = 0.05\text{ ha}$) are pruned to eliminate isolated speckle. Retained patches are vectorized into polygonal boundaries carrying polygon-mean spectral deltas, evidence scores, and earliest detected year.
+- **400 m Inspection Patrol Grid:** The study area is overlaid with an EPSG:32644 projected $400\text{ m} \times 400\text{ m}$ (16 ha) inspection grid clipped to the reserve boundary, ranking patrol sectors by aggregated candidate footprint to guide field verification.
 
 ---
 
@@ -235,10 +254,11 @@ Model-agnostic SHAP analysis highlights that **SRTM Elevation**, **MODIS EVI**, 
 #### Kukrail Detailed Case Study Findings
 - **Encroachment Footprint:** 58 distinct candidate zones totaling 55.38 ha were delineated across the 728 ha reserve forest (7.6% of reserve area affected).
 - **Evidence Tier Distribution:**
-  - *Tier 1 (Moderate Priority):* 24 zones (18.20 ha) — localized canopy thinning and understory clearings.
-  - *Tier 2 (High Priority):* 22 zones (24.50 ha) — persistent multi-year loss accompanied by bare ground preparation.
-  - *Tier 3 (Very High Priority):* 12 zones (12.68 ha) — high-confidence built-up encroachment exhibiting intense $\Delta\text{BSI}$ increases and permanent canopy removal.
-- **Spatial Clustering:** 71% of candidate zones clustered within 250 m of the administrative reserve boundary and along the unbuffered edges of the Kukrail Nala stream, highlighting that peripheral infrastructure development is the primary driver of forest loss.
+  - *Tier 1 (Moderate Evidence, Score $5 \le S \le 6$):* 24 zones (18.20 ha) — localized canopy thinning, seasonal vegetation stress, and minor understory clearings.
+  - *Tier 2 (High Evidence, Score $7 \le S \le 8$):* 22 zones (24.50 ha) — persistent multi-year loss accompanied by bare ground preparation and significant tree probability decline ($D_t > 0.15$).
+  - *Tier 3 (Very High Evidence, Score $9 \le S \le 13$):* 12 zones (12.68 ha) — high-confidence built-up encroachment exhibiting intense $\Delta\text{BSI}$ increases, terminal built-up signal ($b_{2026} > 0.40$), and permanent canopy eradication across $\ge 3$ observation years.
+- **Spatial Clustering:** 71% of candidate zones clustered within 250 m of the administrative reserve boundary and along the unbuffered riparian banks of the Kukrail Nala stream, demonstrating that external demographic expansion and peripheral road networks are the dominant drivers of reserve fragmentation.
+- **Candidate Attributes:** Vectorized polygons exported to GIS carry complete attribute provenance: unique candidate ID (`enc_id`), evidence tier, composite score (`enc_score` out of 13), first detected year (`first_year`), mapped area (`area_ha`), polygon-mean $\Delta\text{NDVI}$, $\Delta\text{NDBI}$, terminal built probability, and multi-year loss persistence ($P$).
 
 ---
 
@@ -249,12 +269,14 @@ The complete system is deployed as an open-source, full-stack operational decisi
 1. **Backend Service Layer (FastAPI):**
    - High-throughput asynchronous prediction pipeline serving continental 0.1° risk forecasts.
    - Dual CatBoost+XGBoost voting inference running at sub-50 ms latency.
-   - Dynamic XYZ tile server rendering 20 m resolution spectral index layers ($\text{NDVI}$, $\text{EVI}$, $\text{NBR}$, $\text{NDMI}$, $\text{BSI}$) directly from multi-band GeoTIFF archives.
+   - Dynamic XYZ tile server rendering 20 m resolution spectral index layers ($\text{NDVI}$, $\text{EVI}$, $\text{NBR}$, $\text{NDMI}$, $\text{BSI}$) directly from multi-band Cloud-Optimized GeoTIFF (COG) archives with overview pyramids.
    - Automated encroachment analysis endpoint (`/api/v1/encroachment/{region}/analysis`) computing consensus change polygons and summary metrics on demand.
+   - Spatial candidate export endpoint (`/api/v1/encroachment/{region}/export`) generating standardized GeoJSON FeatureCollections and KML files formatted for direct ingestion into handheld GPS units (Garmin, Trimble) and desktop GIS (QGIS, ArcGIS).
 
-2. **Frontend Interface (Next.js 16 + React 19 + Leaflet):**
+2. **Frontend Interface (Next.js 16 + React 19 + Leaflet + Turf.js):**
    - Interactive GIS dashboard displaying continental fire risk heatmaps, active NASA FIRMS thermal hotspots, and real-time wind vectors.
    - Dedicated **Reserve Encroachment Studio** featuring interactive boundary visualizers, multi-year timelines (2021–2026 for Kukrail), layer switchers (spectral indices, land cover, change masks), and evidence tier legends.
+   - **400 m Inspection Patrol Grid:** Client-side spatial grid generator powered by `@turf/turf`, partitioning reserve polygons into $400\text{ m} \times 400\text{ m}$ (16 ha) patrol cells that aggregate candidate metrics and prioritize ranger deployment.
    - Automated report generator producing formatted ecological inspection dossiers for field officers.
 
 ---
@@ -264,11 +286,20 @@ The complete system is deployed as an open-source, full-stack operational decisi
 ### A. Bridging Disaster Management and Conservation Auditing
 Historically, wildfire suppression and protected area boundary enforcement have operated under separate administrative silos. Our framework demonstrates that coupling pre-fire forecasting with post-fire optical auditing creates a continuous cycle of conservation intelligence. Monitoring perimeters immediately after fire containment prevents the typical "burn-then-build" exploitation cycle observed in urban-fringe reserves such as Jyotikuchi and Kukrail.
 
-### B. Safeguards in Urban-Fringe Encroachment Screening
+### B. Safeguards and Validation in Encroachment Screening
 As highlighted in our Kukrail investigation, satellite screening tools provide statistical evidence of land-cover transition, not legal proof of illicit encroachment. Legitimate silvicultural activities (e.g., nursery plantation preparation, park maintenance, forest department road widening) can mimic the spectral signature of clearing. Consequently, our framework outputs are designed as **inspection prioritization shortlists** organized into 400 m surveillance grids, requiring field ground-truthing and cadastral boundary verification before legal enforcement.
 
-### C. System Limitations
-- **Monsoon Cloud Attenuation:** Optical sensors (Sentinel-2, Landsat) cannot penetrate cloud cover during the peak southwest monsoon (June–August), requiring reliance on synthetic aperture radar (SAR) in future iterations.
+### C. Recommended Closed-Loop Validation Protocol
+To transition heuristic evidence tiers into statistically validated probability bounds, we propose an operational closed-loop verification protocol:
+1. **Stratified Field Sampling:** Forest patrol units inspect candidate polygons across all three evidence tiers alongside a stratified random sample of unflagged baseline cells.
+2. **Standardized Quantitative Metrics:**
+   - **User's Accuracy (Precision):** Fraction of flagged candidate polygons confirmed as genuine anthropogenic clearing.
+   - **Producer's Accuracy (Recall):** Fraction of total on-ground clearing events successfully detected by the screening mask.
+   - **Geometric Overlap (IoU):** Intersection-over-Union between satellite-delineated polygon boundaries and cadastral surveyed clearing perimeters.
+3. **Model Refinement Loop:** Field-verified labels are ingested back into the regional training pool, continuously tuning indicator weights and decision thresholds through empirical calibration.
+
+### D. System Limitations
+- **Monsoon Cloud Attenuation:** Optical sensors (Sentinel-2, Landsat) cannot penetrate cloud cover during the peak southwest monsoon (June–August), requiring reliance on synthetic aperture radar (SAR, Sentinel-1) in future iterations.
 - **Coarse Atmospheric Resolution:** While 0.1° ERA5 data effectively captures synoptic fire weather, it cannot resolve micro-scale valley wind channeling along narrow mountain ridges.
 - **Cadastral Boundary Gaps:** The accuracy of encroachment detection depends heavily on the availability of officially surveyed and digitized reserve boundary polygons.
 
