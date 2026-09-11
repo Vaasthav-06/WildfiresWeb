@@ -84,11 +84,14 @@ def download_tile(image, region, output: Path, scale: int, tile: int):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--project", required=True)
+    parser.add_argument("--project", default=None)
     parser.add_argument("--regions", default="laisong,corbett,jyotikuchi,similipal")
     parser.add_argument("--years", default="2019,2023")
     args = parser.parse_args()
-    ee.Initialize(project=args.project)
+    if args.project:
+        ee.Initialize(project=args.project)
+    else:
+        ee.Initialize()
     for name in [item.strip() for item in args.regions.split(",") if item.strip()]:
         for year in [int(item) for item in args.years.split(",") if item.strip()]:
             study_region = boundary(name)

@@ -1,0 +1,164 @@
+{
+  "type": "FeatureCollection",
+  "name": "Kukrail Reserve Forest GIS Layers",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "water", "name": "Kukrail Nala (Stream)", "category": "river" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [80.950, 26.875], [80.958, 26.885], [80.965, 26.898],
+          [80.972, 26.910], [80.978, 26.922], [80.985, 26.935]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "water", "name": "Gomti River (Northern Border)", "category": "river" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [80.938, 26.942], [80.960, 26.943], [80.982, 26.944],
+          [81.004, 26.943], [81.024, 26.942]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "office", "name": "Kukrail Forest Range Office (DFO Lucknow)" },
+      "geometry": { "type": "Point", "coordinates": [80.975, 26.895] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "office", "name": "Kukrail Crocodile Rehabilitation Centre" },
+      "geometry": { "type": "Point", "coordinates": [80.970, 26.905] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "watchtower", "name": "Kukrail North Perimeter Watch Post" },
+      "geometry": { "type": "Point", "coordinates": [80.972, 26.938] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "watchtower", "name": "Kukrail East Fire Lookout" },
+      "geometry": { "type": "Point", "coordinates": [81.008, 26.908] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "watchtower", "name": "Kukrail West Perimeter Guard" },
+      "geometry": { "type": "Point", "coordinates": [80.950, 26.907] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "entry_point", "name": "Kukrail Picnic Spot Entry Gate (South)" },
+      "geometry": { "type": "Point", "coordinates": [80.968, 26.872] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "entry_point", "name": "Faizabad Road Forest Check Gate" },
+      "geometry": { "type": "Point", "coordinates": [81.020, 26.900] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "encroachment_hotspot", "name": "Tier-3 Encroachment Cluster A (2021-2026)", "tier": 3, "score": 11, "area_ha": 2.4 },
+      "geometry": { "type": "Point", "coordinates": [80.995, 26.888] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "encroachment_hotspot", "name": "Tier-2 Encroachment Cluster B (2023-2026)", "tier": 2, "score": 8, "area_ha": 1.6 },
+      "geometry": { "type": "Point", "coordinates": [80.960, 26.920] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "encroachment_hotspot", "name": "Tier-2 Encroachment Cluster C (2024-2026)", "tier": 2, "score": 7, "area_ha": 0.9 },
+      "geometry": { "type": "Point", "coordinates": [81.010, 26.930] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "encroachment_candidate", "name": "High-Priority Conversion Zone (SE Sector)", "tier": 3, "first_year": 2023, "enc_score": 12, "area_ha": 3.1, "NDVI_change": -0.33, "built_change": 0.42, "persistence": 3 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [80.992, 26.882], [81.005, 26.882], [81.006, 26.896],
+          [80.998, 26.898], [80.990, 26.895], [80.988, 26.887], [80.992, 26.882]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "encroachment_candidate", "name": "Moderate Conversion Zone (NW Fringe)", "tier": 2, "first_year": 2024, "enc_score": 7, "area_ha": 1.2, "NDVI_change": -0.18, "built_change": 0.15, "persistence": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [80.948, 26.925], [80.960, 26.925], [80.961, 26.933],
+          [80.955, 26.935], [80.947, 26.933], [80.946, 26.928], [80.948, 26.925]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "road", "name": "Faizabad Road (NH-28) — Eastern Boundary" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [81.022, 26.870], [81.023, 26.890], [81.022, 26.910],
+          [81.021, 26.930], [81.022, 26.945]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "road", "name": "Kukrail Road (Internal Access)" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [80.968, 26.872], [80.970, 26.888], [80.972, 26.905],
+          [80.974, 26.920], [80.975, 26.936]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "road", "name": "Ring Road Bypass (SW Fringe)" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [80.940, 26.870], [80.955, 26.872], [80.968, 26.872]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "landmark", "name": "Kukrail Gharial Rehabilitation Pond" },
+      "geometry": { "type": "Point", "coordinates": [80.968, 26.910] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "landmark", "name": "Kukrail Forest Picnic Area" },
+      "geometry": { "type": "Point", "coordinates": [80.972, 26.880] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "building", "name": "Peri-Urban Settlement Encroachment (NE Fringe)", "risk": "high" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [81.006, 26.930], [81.018, 26.930], [81.019, 26.940],
+          [81.013, 26.942], [81.005, 26.941], [81.004, 26.933], [81.006, 26.930]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "layer_type": "building", "name": "Informal Construction Cluster (South Boundary)", "risk": "medium" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [80.978, 26.871], [80.990, 26.871], [80.991, 26.879],
+          [80.985, 26.881], [80.977, 26.880], [80.976, 26.874], [80.978, 26.871]
+        ]]
+      }
+    }
+  ]
+}

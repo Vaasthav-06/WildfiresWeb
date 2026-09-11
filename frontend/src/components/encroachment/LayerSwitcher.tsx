@@ -102,9 +102,11 @@ interface Props {
   activeLayer: LayerKey;
   onSelect: (layer: LayerKey) => void;
   activeYear: number;
+  /** Set to true when Kukrail Reserve Forest is the active region. */
+  isKukrail?: boolean;
 }
 
-export default function LayerSwitcher({ activeLayer, onSelect, activeYear }: Props) {
+export default function LayerSwitcher({ activeLayer, onSelect, activeYear, isKukrail }: Props) {
   return (
     <div className="absolute left-5 bottom-40 z-[400]">
       <div className="rounded-2xl bg-[#0F172A]/92 backdrop-blur-xl shadow-2xl shadow-black/40 ring-1 ring-white/10 overflow-y-auto w-[210px] max-h-[calc(100vh-34rem)]">
@@ -186,24 +188,51 @@ export default function LayerSwitcher({ activeLayer, onSelect, activeYear }: Pro
           </div>
         )}
 
-        {/* Change-class legend */}
+        {/* Change-class legend — Kukrail shows Evidence Tiers, others show change classes */}
         {activeLayer === "change" && (
           <div className="border-t border-white/10 px-4 py-3 space-y-1.5">
-            {[
-              { color: "#F97316", label: "Degradation" },
-              { color: "#DC2626", label: "Deforestation" },
-              { color: "#EAB308", label: "New agriculture" },
-              { color: "#7C3AED", label: "New settlement" },
-              { color: "#7F1D1D", label: "Burn disturbance" },
-            ].map((item) => (
-              <div key={item.label} className="flex items-center gap-2">
-                <span
-                  className="h-2 w-2 rounded-sm shrink-0"
-                  style={{ backgroundColor: item.color }}
-                />
-                <span className="text-[10px] text-white/55">{item.label}</span>
-              </div>
-            ))}
+            {isKukrail ? (
+              <>
+                <p className="text-[9px] font-black uppercase tracking-widest text-amber-400/70 mb-2">
+                  Kukrail Evidence Tiers
+                </p>
+                {[
+                  { color: "#FACC15", label: "Tier 1 — Moderate", sub: "Score 5–6" },
+                  { color: "#FB923C", label: "Tier 2 — High", sub: "Score 7–8" },
+                  { color: "#DC2626", label: "Tier 3 — Very High", sub: "Score 9–13" },
+                ].map((item) => (
+                  <div key={item.label} className="flex items-start gap-2">
+                    <span
+                      className="mt-0.5 h-2 w-2 rounded-sm shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[10px] text-white/65">{item.label}</span>
+                      <span className="block text-[9px] text-white/35">{item.sub}</span>
+                    </span>
+                  </div>
+                ))}
+                <p className="mt-2 text-[8.5px] leading-relaxed text-white/30">
+                  Heuristic evidence tiers, not calibrated probabilities. Field verification required.
+                </p>
+              </>
+            ) : (
+              [
+                { color: "#F97316", label: "Degradation" },
+                { color: "#DC2626", label: "Deforestation" },
+                { color: "#EAB308", label: "New agriculture" },
+                { color: "#7C3AED", label: "New settlement" },
+                { color: "#7F1D1D", label: "Burn disturbance" },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center gap-2">
+                  <span
+                    className="h-2 w-2 rounded-sm shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="text-[10px] text-white/55">{item.label}</span>
+                </div>
+              ))
+            )}
           </div>
         )}
 

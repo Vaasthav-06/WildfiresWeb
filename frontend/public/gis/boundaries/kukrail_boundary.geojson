@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "name": "Kukrail Reserve Forest Boundary",
+  "center": [26.905, 80.982],
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kukrail Reserve Forest (Lucknow, Uttar Pradesh)",
+        "layer_type": "protected_area",
+        "state": "Uttar Pradesh",
+        "district": "Lucknow",
+        "area_ha": 728,
+        "classification": "Reserve Forest",
+        "note": "Peri-urban reserve forest under intensive anthropogenic encroachment pressure — approximate boundary"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [80.940, 26.870],
+            [81.025, 26.870],
+            [81.025, 26.945],
+            [80.940, 26.945],
+            [80.940, 26.870]
+          ]
+        ]
+      }
+    }
+  ]
+}

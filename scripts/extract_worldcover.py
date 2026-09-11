@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 IMAGERY_DIR = ROOT / "data" / "imagery"
-ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal")
+ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
 
 # WorldCover value → project class index (-1 = exclude)
 _WC_REMAP: dict[int, int] = {
@@ -182,7 +182,7 @@ def _process_region(region: str, n_samples: int, year: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True, help="Google Cloud / EE project ID")
+    parser.add_argument("--project", default=None, help="Google Cloud / EE project ID")
     parser.add_argument(
         "--regions", nargs="+", default=list(ALL_REGIONS), choices=list(ALL_REGIONS)
     )
@@ -199,7 +199,10 @@ def main() -> None:
 
     try:
         import ee
-        ee.Initialize(project=args.project)
+        if args.project:
+            ee.Initialize(project=args.project)
+        else:
+            ee.Initialize()
         log.info("Earth Engine initialised (project=%s)", args.project)
     except ImportError as exc:
         raise SystemExit("Install earthengine-api: pip install -r scripts/requirements-earthengine.txt") from exc

@@ -10,18 +10,76 @@ import type { LayerKey } from "./LayerSwitcher";
 export interface ChangeFeature {
   type: "Feature";
   geometry: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][] | number[][][][] };
-  properties: { id: string; label: string; type: string; area_ha: number };
+  properties: {
+    id: string;
+    label: string;
+    type: string;
+    area_ha: number;
+    /** Kukrail-specific evidence tier (1 = Moderate, 2 = High, 3 = Very High) */
+    tier?: number;
+    /** Heuristic evidence score 0–13 */
+    enc_score?: number;
+    /** First year the pixel was flagged under the dating rule */
+    first_year?: number;
+    /** ΔNDVI between 2021 and 2026 */
+    NDVI_change?: number;
+    /** Persistence count – years with NDVI loss relative to 2021 */
+    persistence?: number;
+  };
 }
 
-/** Colour each change type */
+/** Standard bi-temporal change class colours (all regions) */
 const CHANGE_COLORS: Record<string, string> = {
-  forest_degradation:   "#F97316",
-  deforestation:        "#DC2626",
-  new_agriculture:      "#EAB308",
-  new_settlement:       "#7C3AED",
-  burn_disturbance:     "#7F1D1D",
+  forest_degradation:    "#F97316",
+  deforestation:         "#DC2626",
+  new_agriculture:       "#EAB308",
+  new_settlement:        "#7C3AED",
+  burn_disturbance:      "#7F1D1D",
   forest_loss_candidate: "#EF4444",
 };
+
+/** Kukrail Tier → colour mapping (from the report) */
+const TIER_COLORS: Record<number, string> = {
+  1: "#FACC15",  // Tier 1 – Moderate  (score 5–6)  – amber/yellow
+  2: "#FB923C",  // Tier 2 – High      (score 7–8)  – orange
+  3: "#DC2626",  // Tier 3 – Very High (score 9–13) – red
+};
+
+/** Derive display colour: tier wins if present, else fall back to change-type */
+function featureColor(feat: ChangeFeature): string {
+  if (feat.properties.tier !== undefined) {
+    return TIER_COLORS[feat.properties.tier] ?? "#EF4444";
+  }
+  return CHANGE_COLORS[feat.properties.type] ?? "#EF4444";
+}
+
+/** Build the Kukrail evidence tooltip body */
+function buildTooltipHtml(feat: ChangeFeature, color: string): string {
+  const p = feat.properties;
+  const tierLabel = p.tier
+    ? ["", "Moderate Evidence (Tier 1)", "High Evidence (Tier 2)", "Very High Evidence (Tier 3)"][p.tier] ?? `Tier ${p.tier}`
+    : p.label;
+
+  let html = `<div style="font-family:Inter,sans-serif;font-size:12px;min-width:200px">
+    <b style="color:${color}">${tierLabel}</b><br/>
+    ${p.area_ha.toFixed(2)} ha · field verification required`;
+
+  if (p.enc_score !== undefined) {
+    html += `<br/><span style="color:#94a3b8;font-size:11px">Evidence score: <b>${p.enc_score}/13</b></span>`;
+  }
+  if (p.NDVI_change !== undefined) {
+    html += `<br/><span style="color:#94a3b8;font-size:11px">ΔNDVI: <b style="color:${p.NDVI_change < -0.2 ? '#DC2626' : '#f97316'}">${p.NDVI_change.toFixed(3)}</b></span>`;
+  }
+  if (p.first_year && p.first_year > 0) {
+    html += `<br/><span style="color:#94a3b8;font-size:11px">First flagged: <b>${p.first_year}</b></span>`;
+  }
+  if (p.persistence !== undefined) {
+    html += `<br/><span style="color:#94a3b8;font-size:11px">Loss years: <b>${p.persistence}</b></span>`;
+  }
+
+  html += "</div>";
+  return html;
+}
 
 interface Props {
   region: RegionConfig;
@@ -48,6 +106,11 @@ export default function EncroachmentMap({
   const indexLayerRef = useRef<L.TileLayer | null>(null);
   const boundaryRef   = useRef<L.Layer | null>(null);
   const changeRef     = useRef<L.LayerGroup | null>(null);
+  // Suppress unused-var warning for activeLayer and beforeYear — they're
+  // consumed by the parent but kept in Props for potential future use here.
+  void activeLayer;
+  void beforeYear;
+  void afterYear;
 
   // ── Initialise map once ─────────────────────────────────────────────────
   useEffect(() => {
@@ -61,8 +124,7 @@ export default function EncroachmentMap({
       scrollWheelZoom: true,
     });
 
-    // High-resolution true-colour satellite basemap. Analysis index tiles and
-    // detected change polygons are rendered above this photographic imagery.
+    // High-resolution true-colour satellite basemap.
     baseLayerRef.current = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       {
@@ -102,28 +164,48 @@ export default function EncroachmentMap({
     if (!map) return;
     boundaryRef.current?.removeFrom(map);
 
-    fetch("/forestReserves.geojson")
+    // Try the per-region boundary file first, then fall back to forestReserves.geojson
+    const boundaryUrl = `/gis/boundaries/${region.id}_boundary.geojson`;
+
+    const renderBoundary = (features: unknown[]) => {
+      if (!features || features.length === 0) return;
+      const layer = L.geoJSON(features as GeoJSON.Feature[], {
+        style: {
+          color: region.multiYearScreening ? "#FB923C" : "#22C55E",
+          weight: 2.5,
+          fillColor: region.multiYearScreening ? "#FB923C" : "#22C55E",
+          fillOpacity: region.multiYearScreening ? 0.06 : 0.04,
+          dashArray: "8 5",
+        },
+      });
+      layer.bindTooltip(`<b>${region.name}</b>${region.multiYearScreening ? "<br/><span style='color:#FB923C;font-size:10px'>Multi-Year Screening Active</span>" : ""}`);
+      layer.addTo(map);
+      boundaryRef.current = layer;
+    };
+
+    // Try per-region boundary file
+    fetch(boundaryUrl)
       .then((r) => r.json())
       .then((data) => {
-        const filtered = (data.features as any[]).filter(
-          (f: any) => f?.properties?.id === region.id
-        );
-        if (filtered.length > 0) {
-          const layer = L.geoJSON(filtered[0], {
-            style: {
-              color: "#22C55E",
-              weight: 2.5,
-              fillColor: "#22C55E",
-              fillOpacity: 0.04,
-              dashArray: "8 5",
-            },
-          });
-          layer.bindTooltip(`<b>${region.name}</b>`);
-          layer.addTo(map);
-          boundaryRef.current = layer;
+        const features = data.features as unknown[];
+        if (features?.length > 0) {
+          renderBoundary(features);
+        } else {
+          throw new Error("empty");
         }
       })
-      .catch((err) => console.error("Failed to load boundary:", err));
+      .catch(() => {
+        // Fallback: filter from shared forestReserves.geojson
+        fetch("/forestReserves.geojson")
+          .then((r) => r.json())
+          .then((data) => {
+            const filtered = (data.features as unknown[]).filter(
+              (f: unknown) => (f as { properties?: { id?: string } })?.properties?.id === region.id
+            );
+            if (filtered.length > 0) renderBoundary(filtered);
+          })
+          .catch((err) => console.error("Failed to load boundary:", err));
+      });
   }, [region]);
 
   // ── Index overlay tile layer ────────────────────────────────────────────
@@ -131,7 +213,6 @@ export default function EncroachmentMap({
     const map = mapRef.current;
     if (!map) return;
 
-    // Remove previous index layer
     if (indexLayerRef.current) {
       indexLayerRef.current.removeFrom(map);
       indexLayerRef.current = null;
@@ -158,22 +239,16 @@ export default function EncroachmentMap({
 
     const group = L.layerGroup();
     changeFeatures.forEach((feat) => {
-      const color = CHANGE_COLORS[feat.properties.type] ?? "#EF4444";
+      const color = featureColor(feat);
       const layer = L.geoJSON(feat as GeoJSON.Feature, {
         style: {
           color,
-          weight: 2,
+          weight: feat.properties.tier !== undefined ? 2.5 : 2,
           fillColor: color,
-          fillOpacity: 0.45,
+          fillOpacity: feat.properties.tier === 3 ? 0.55 : 0.45,
         },
       });
-      layer.bindTooltip(
-        `<div style="font-family:Inter;font-size:12px">
-          <b style="color:${color}">${feat.properties.label}</b><br/>
-          ${feat.properties.area_ha.toFixed(2)} ha · field verification required
-        </div>`,
-        { sticky: true }
-      );
+      layer.bindTooltip(buildTooltipHtml(feat, color), { sticky: true });
       layer.addTo(group);
     });
     group.addTo(map);

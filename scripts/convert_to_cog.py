@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGERY_DIR = ROOT / "data" / "imagery"
-ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal")
+ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
 
 # Overview levels — 2×, 4×, 8×, 16× downsampling
 OVERVIEW_FACTORS = [2, 4, 8, 16]

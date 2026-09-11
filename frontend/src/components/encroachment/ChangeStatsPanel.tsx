@@ -7,6 +7,7 @@ import {
   Clock,
   Info,
   LoaderCircle,
+  Shield,
   TrendingDown,
   TreePine,
   X,
@@ -48,6 +49,8 @@ interface Props {
   analysis: AnalysisResult | null;
   loading: boolean;
   error: string | null;
+  /** Pass true when Kukrail is the active region to surface the tier legend */
+  isKukrail?: boolean;
 }
 
 // ── Small helpers ────────────────────────────────────────────────────────────
@@ -103,6 +106,7 @@ export default function ChangeStatsPanel({
   analysis,
   loading,
   error,
+  isKukrail,
 }: Props) {
   return (
     <AnimatePresence>
@@ -276,6 +280,49 @@ export default function ChangeStatsPanel({
                       </div>
                     </section>
                   )}
+
+                {/* Kukrail: Evidence Tier Breakdown */}
+                {isKukrail && (
+                  <section>
+                    <div className="flex items-center gap-2 mb-3">
+                      <Shield className="h-4 w-4 text-amber-400" />
+                      <p className="text-[11px] font-bold uppercase tracking-[.15em] text-amber-400/80">
+                        Multi-Year Screening Tiers (2021–2026)
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      {[
+                        { tier: 1, label: "Tier 1 — Moderate", score: "5–6", color: "#FACC15", pct: 30 },
+                        { tier: 2, label: "Tier 2 — High",     score: "7–8", color: "#FB923C", pct: 50 },
+                        { tier: 3, label: "Tier 3 — Very High",score: "9–13",color: "#DC2626", pct: 80 },
+                      ].map(({ label, score, color, pct }) => (
+                        <div key={label}>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <div className="flex items-center gap-2">
+                              <ColorDot color={color} />
+                              <span className="text-[12px] text-white/70">{label}</span>
+                            </div>
+                            <span className="text-[11px] text-white/40 tabular-nums">Score {score}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <motion.div
+                              className="h-full rounded-full"
+                              style={{ backgroundColor: color }}
+                              initial={{ width: 0 }}
+                              animate={{ width: `${pct}%` }}
+                              transition={{ duration: 0.7, ease: "easeOut" }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-3 text-[10px] leading-relaxed text-white/35">
+                      Evidence score max†13 pts: NDVI loss, NDBI increase, built / bare
+                      probability, tree-probability decline, and multi-year persistence.
+                      Tiers are heuristic, not calibrated probabilities.
+                    </p>
+                  </section>
+                )}
 
                 {/* Method block */}
                 <section className="rounded-2xl border border-sky-300/15 bg-sky-400/10 p-4 text-[12px] leading-relaxed text-sky-100">

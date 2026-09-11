@@ -25,7 +25,7 @@ from backend.services.index_tile import (
 )
 
 router = APIRouter(prefix="/api/v1/encroachment", tags=["encroachment"])
-REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal")
+REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
 
 VALID_LAYERS = set(INDEX_BAND.keys())   # ndvi, evi, nbr, ndmi, bsi
 

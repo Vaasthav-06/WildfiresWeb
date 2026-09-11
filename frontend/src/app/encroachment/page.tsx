@@ -9,7 +9,7 @@ import {
   Layers,
   ScanSearch,
   ChevronRight,
-  MapPin,
+  Radar,
   Satellite,
 } from "lucide-react";
 import { REGIONS } from "@/components/encroachment/encroachmentData";
@@ -32,6 +32,10 @@ const EncroachmentMapInner = dynamic(
 
 const DEFAULT_BEFORE = 2019;
 const DEFAULT_AFTER  = 2023;
+
+/** For Kukrail (multi-year screening), default to the 2021–2026 window */
+const KUKRAIL_DEFAULT_BEFORE = 2021;
+const KUKRAIL_DEFAULT_AFTER  = 2026;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -67,6 +71,8 @@ export default function EncroachmentPage() {
   const [changeFeatures, setChangeFeatures] = useState<ChangeFeature[]>([]);
   const [analysisError, setAnalysisError]   = useState<string | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(true);
+
+  const isKukrail = activeRegion.id === "kukrail";
 
   // ── Fetch available years per region ────────────────────────────────────
   // Update availableYears AND clamp before/after in a single batched state
@@ -134,6 +140,16 @@ export default function EncroachmentPage() {
   const handleRegionSelect = useCallback((r: RegionConfig) => {
     setActiveRegion(r);
     setPanelOpen(false);
+    // Switch year defaults to match the region's analysis window
+    if (r.id === "kukrail") {
+      setBeforeYear(KUKRAIL_DEFAULT_BEFORE);
+      setAfterYear(KUKRAIL_DEFAULT_AFTER);
+      setAvailableYears([2021, 2022, 2023, 2024, 2025, 2026]);
+    } else {
+      setBeforeYear(DEFAULT_BEFORE);
+      setAfterYear(DEFAULT_AFTER);
+      setAvailableYears([DEFAULT_BEFORE, DEFAULT_AFTER]);
+    }
   }, []);
 
   // ── Derive the tile URL for the active layer ─────────────────────────────
@@ -177,12 +193,21 @@ export default function EncroachmentPage() {
         <div className="h-8 w-px bg-white/10 mx-1" />
 
         {/* Pipeline badge */}
-        <div className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 ring-1 ring-emerald-400/20">
-          <Satellite className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="text-[11px] font-semibold text-emerald-400">
-            Sentinel-2 · NDVI/EVI/NBR/NDMI/BSI · Random Forest
-          </span>
-        </div>
+        {isKukrail ? (
+          <div className="flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 ring-1 ring-amber-400/25">
+            <Radar className="h-3.5 w-3.5 text-amber-400" />
+            <span className="text-[11px] font-semibold text-amber-400">
+              Sentinel-2 · NDVI/NDBI · Dynamic World · 2021–2026
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 ring-1 ring-emerald-400/20">
+            <Satellite className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="text-[11px] font-semibold text-emerald-400">
+              Sentinel-2 · NDVI/EVI/NBR/NDMI/BSI · Random Forest
+            </span>
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           {/* Toggle encroachment polygons */}
@@ -244,6 +269,7 @@ export default function EncroachmentPage() {
         activeLayer={activeLayer}
         onSelect={setActiveLayer}
         activeYear={afterYear}
+        isKukrail={isKukrail}
       />
 
       {/* ── Loading progress overlay ─────────────────────────────────────── */}
@@ -275,6 +301,7 @@ export default function EncroachmentPage() {
         analysis={analysis}
         loading={analysisLoading}
         error={analysisError}
+        isKukrail={isKukrail}
       />
     </div>
   );

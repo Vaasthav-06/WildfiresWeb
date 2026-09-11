@@ -1,0 +1,202 @@
+TECHNICAL AND PRACTICAL BENEFITS REPORT
+Forest Change Detection
+and Potential Encroachment
+Screening
+Kukrail study area | Google Earth Engine | 2021–2026
+Working principles, operational advantages, output interpretation and validation requirements
+Executive summary
+The work is developing a satellite-based screening and inspection-prioritisation workflow. It compares vegetation and land-cover indicators through time, highlights candidate change patches, estimates their mapped area, and organises them into 400 m monitoring grids. Its practical purpose is to help answer: where has a potentially important change occurred, what evidence supports it, and where should verification begin? [C2]
+The original script identifies NDVI decline and increase between 2024 and 2026. The expanded version changes the reference year to 2021 and adds NDBI, Dynamic World land-cover probabilities, repeated annual loss observations, an evidence score, polygons and GIS exports. These are additional screening capabilities, not demonstrated improvements in accuracy. [C1, C2]
+The main expected advantage is a more traceable shortlist for inspection than an NDVI-only map. However, the workflow cannot determine land ownership, permission status or the cause of a change. Its labels must remain potential encroachment candidates, not confirmed encroachment.
+Reading guide: purpose and benefits (p. 2); inputs and working (pp. 3–6); outputs and example (pp. 7–8); limitations and safeguards (pp. 9–10); validation and conclusion (p. 11); references (p. 12).
+1. Purpose and practical advantages
+1.1 What problem is the workflow addressing?
+A vegetation-change map shows that a spectral indicator changed; it does not explain why. The expanded script adds contextual evidence of a possible transition towards built or bare surfaces. This turns a broad change-detection exercise into a candidate screening exercise. The unit of attention is a changed patch inside the supplied study polygon, not an individual person, property owner or legal case. [C2]
+The intended questions are: where has vegetation declined relative to 2021; whether built, bare or tree probabilities have also changed; whether reduced NDVI appears in multiple annual composites; how large the mapped candidate is; and which monitoring grids contain the most candidate area. All answers remain conditional on the data quality and rules used. [C2]
+1.2 Why doing this is useful
+Spatial prioritisation. Polygons and grid statistics can focus historical-image review and field visits on a manageable set of locations. A grid with a large candidate footprint can be examined before a grid with little mapped evidence. This is an intended planning benefit, not a measured reduction in survey time.
+More interpretable evidence. An NDVI-only alert provides one main signal. The expanded workflow records NDVI change, NDBI change, land-cover probability changes and repeated loss observations. An analyst can inspect the reasons behind an alert rather than relying only on its colour. [C2]
+Repeatable monitoring. With the same boundary, comparison months, pixel grid and parameters, later runs can be compared with earlier runs. That creates a basis for maintaining a change register. The supplied code is a manually executed seasonal analysis, not an automated real-time warning service. [C2]
+Quantification and GIS handover. Mapped patch areas, grid totals and vector boundaries provide more usable planning information than a screenshot alone. SHP and KML exports transfer feature geometry and attributes out of Earth Engine; they do not strengthen the underlying evidence by themselves. [10]
+A testable research framework. The components are explicit, so an evaluation can compare NDVI-only, multi-index and full screening variants. This can establish whether the additional complexity improves local performance. No such comparison has yet been supplied.
+1.3 Who could use the outputs?
+Potential users include forest-monitoring staff, GIS analysts, field-survey teams and researchers. A sensible workflow is: inspect the candidate evidence, compare dated reference imagery, visit selected sites, consult the relevant boundary and permission records, and then record the verified outcome. The screening map is the beginning of that investigation, not its conclusion.
+2. Inputs, scope and workflow
+2.1 What changed from the original code?
+These two versions are not directly comparable experiments: both the method and the reference period changed. The expanded script does not automatically preserve every original loss/stable/gain output. [C1, C2]
+2.2 Data used
+Study boundary: the imported boundaryPoints geometry. It defines the processing region; its legal authority and baseline forest cover have not been established. A 2 km surrounding buffer supports context layers. [C2]
+Sentinel-2 surface reflectance: COPERNICUS/S2_SR_HARMONIZED. B4 is red and B8 is near-infrared at 10 m; B11 is shortwave infrared at 20 m. The harmonised collection adjusts the processing-baseline radiometric shift affecting newer scenes. [1]
+Dynamic World: GOOGLE/DYNAMICWORLD/V1, providing 10 m land-cover predictions. The script uses trees, built and bare probability bands. These are model outputs derived from Sentinel-2 imagery, not independent field observations. [2, 5]
+Monitoring grid and roads: the script creates a 400 m grid using EPSG:32644 and displays the GRIP road layer for context. Road proximity is not included in the candidate rule or evidence score. [C2]
+2.3 End-to-end working sequence
+Field checks, official boundary verification, accuracy assessment and automatic alert scheduling are outside the supplied implementation.
+3. Image preparation and change indicators
+3.1 Image filtering and seasonal composites
+The expanded script selects Sentinel-2 scenes intersecting the boundary with CLOUDY_PIXEL_PERCENTAGE below 30%. Its pixel mask excludes SCL classes 3, 8, 9, 10 and 11: shadow, medium/high cloud, cirrus and snow/ice. It does not explicitly reject saturated/defective class 1. The scene filter and pixel mask perform different quality-control functions. [C2; 1]
+NDVI and NDBI are calculated on each retained image before the seasonal median is taken. Therefore, the annual NDVI layer is a median of per-image NDVI values, not NDVI calculated from median red and near-infrared bands. Dynamic World probabilities are also composited with separate band-wise medians. [C2]
+For 2021–2025, the code uses 1 May to 1 October, with 1 October excluded. For 2026, it uses 1 May to 1 September, with 1 September excluded. Thus, the latest period covers 1 May–31 August 2026, not the whole year. Earth Engine date filters use an exclusive end date. [C2; 6]
+3.2 NDVI: vegetation greenness
+Here, NIR and Red are the near-infrared and red reflectances, represented by B8 and B4. NDVI measures vegetation greenness; it is not a direct count of trees or a measure of land ownership. [1, 3]
+The main loss rule is ΔNDVI < −0.10. For example, 0.70 to 0.45 gives −0.25 and passes that rule. A change of −0.10 is an index-unit difference, not automatically a 10% reduction in canopy cover. This threshold is a script setting, not a locally validated ecological boundary. [C2]
+3.3 NDBI and land-cover probability changes
+SWIR1 is B11 and NIR is B8. The implementation flags ΔNDBI > 0.05 as supporting evidence. NDBI was developed for built-up mapping, but the script does not validate its local specificity. [C2; 1, 4]
+Here b, r and t denote seasonal Dynamic World built, bare and trees probabilities. Positive values indicate increased built probability, increased bare probability and reduced tree probability, respectively. Their medians and differences are predictive signals, not directly measured percentage cover changes. [C2; 2]
+4. Repeated loss and evidence scoring
+4.1 How the “persistence” variable works
+At a valid pixel x, I[condition] equals 1 when the condition is true and 0 otherwise. P counts the years from 2022 through 2026 showing NDVI decline relative to 2021. The score adds weight when P ≥ 2 and P ≥ 3. [C2]
+Despite its variable name, this is a count of loss years, not a consecutive-persistence test. Loss in 2022 and 2026 with recovery in between still gives P = 2. Missing annual data also require explicit handling before this count is interpreted.
+4.2 Exact weights in the current script
+Source: expanded script [C2]. All cut-offs and weights above are implemented heuristics; no calibration dataset was supplied.
+Each named indicator is binary; S is the summed evidence score, with a theoretical maximum of 13. Stronger conditions intentionally earn points in addition to their weaker counterparts. The score is not a probability model, and dividing S by 13 would not create a validated probability.
+5. Candidate selection, time and patch size
+5.1 The final candidate rule
+C is the preliminary candidate flag; ∧ means AND and ∨ means OR. Indicator definitions are given on page 5. A pixel must show NDVI loss, a permitted built/bare evidence combination, repeated loss or a tree-probability decline, and a score of at least 5. [C2]
+Two details are important. First, a built-probability increase is not mandatory: the current built signal or the NDBI-plus-bare branch can qualify. Second, multiple loss years are not mandatory when the tree-decline branch is true. Therefore, the layer is a broader screening mask, not a strict map of persistent forest-to-building conversion.
+5.2 Meaning of the displayed colours
+These colours prioritise visual review. They are not statistical confidence intervals, calibrated probabilities or verified legal categories. A transparent or unflagged location is not necessarily unchanged: it may fail a rule, be too small or lack usable data.
+5.3 What first_year actually represents
+For each year from 2022 to 2026, a separate rule tests NDVI loss below −0.10 and either built-probability increase above 0.08 or tree-probability decline above 0.10 relative to 2021. first_year stores the earliest year satisfying that rule. [C2]
+This rule differs from the final candidate rule. Some retained candidates can therefore have first_year = 0, meaning no year matched the dating rule. A nonzero value is the first flagged seasonal observation, not the actual construction date or the start of unauthorised occupation. The year layer is restricted to candidates retained in the final 2026 screen, not all historical disturbances.
+5.4 Removing small patches
+The code retains groups with at least five eight-connected candidate pixels, then vectorises by the combined year/tier code and removes polygons below 0.05 ha. At a fixed 10 m square-pixel grid, five pixels occupy approximately 500 m², equal to 0.05 ha. This is a chosen mapping unit, not a guaranteed detection limit. [C2; 8, 9]
+Because year/tier boundaries can split one connected patch into smaller polygons, final exported area can differ from the earlier raster area. This needs reconciliation before reporting totals.
+6. Outputs and how to interpret them
+6.1 What the script is configured to produce
+6.2 Area calculation
+Cfinal is the final retained candidate mask and a(x) is the pixel area in square metres. Earth Engine pixelArea provides area values. This equation describes a consistent final-mask total; the current script calculates its main raster total before the later polygon filter. [C2; 14]
+A complete 400 m × 400 m grid cell has nominal projected area 160,000 m², or 16 ha. Boundary cells contain less study-area land, so their percentage denominator should use the intersection. The current grid calculation follows that intersection principle. [C2]
+The variable named forestArea in the script measures the supplied boundary polygon. Without a baseline forest mask or verified forest boundary, it should be reported as study-area polygon area, not established forest cover. Map-derived candidate area also differs from an independently validated area estimate.
+6.3 Attributes carried by candidate polygons
+The configured fields include enc_id, confidence, conf_name, first_year, area_m2, area_ha, NDVI_change, NDBI_change, built_change, tree_drop, bare_change, persistence and enc_score. The probability/index metrics and score/count attributes are polygon means. The year and tier follow the vectorised label. [C2]
+The draft does not export separate baseline and endpoint NDVI/NDBI values for every polygon. Add those fields and valid-observation counts when a fuller audit record is needed. Shapefile field names exceeding 10 characters are truncated; use unique short aliases and retain a data dictionary. KML exports use WGS84 coordinates. [10]
+7. Worked example and operational use
+All ten score conditions pass in this example, giving S = 13. The candidate rule also passes, so the retained patch receives tier 3 and appears red. If all conditions hold across the patch on a consistent analysis grid, it becomes a high-priority location for verification. [C2]
+Even here, the evidence supports a candidate surface-conversion alert, not an encroachment finding. The same arithmetic would not distinguish authorised work from unauthorised work because that information is not an input. The first flagged year also cannot be inferred from the endpoint table alone; the intermediate annual probabilities must be inspected.
+7.1 Turning a map alert into a verified record
+Desktop review: inspect the patch in the baseline and endpoint composites, then in dated higher-resolution reference imagery where available. Examine cloud/shadow remnants and surrounding land cover. Record whether evidence supports vegetation loss, bare clearing, built conversion or an uncertain interpretation.
+Field and record checks: visit selected sites where appropriate, document the location and observation date, and consult authoritative boundary and permission records. Maintain separate fields for observed land-cover change and its verified administrative status.
+Close the loop: label confirmed changes, rejected alerts and unresolved cases. Use those independent labels to evaluate the screen and improve the rules. Do not delete rejected alerts from the validation record, since they are needed to measure false positives.
+These verification steps are a proposed operational extension. They are not implemented in the supplied Earth Engine script.
+8. Methodological limits and necessary changes
+The observations below are from static inspection of [C2]. Proposed changes are clearly distinguished from the current implementation.
+8.1 Seasonal windows are not matched
+Current: May–September is used for 2021–2025, but May–August for 2026. Implication: part of a difference may reflect the different temporal samples rather than land conversion. Recommended change: use the same months for all years; for this endpoint, 1 May–31 August is a defensible initial comparison window to test. Also inspect valid observations per pixel and year. [C2; 6]
+8.2 Baseline forest membership is not required
+Current: candidates must fall inside the polygon, but the rule does not require that they were forest in 2021 or exclude existing built surfaces. Implication: the output cannot automatically be called forest-to-built conversion. Recommended change: define and validate baseline forest membership, exclude or separately track pre-existing built land, and keep built-conversion candidates distinct from bare-clearing candidates. Thresholds for that mask must be calibrated, not assumed.
+8.3 Repeated loss is not sustained conversion
+Current: P counts all loss years, and tree decline can bypass the P ≥ 2 condition. Implication: intermittent loss can earn persistence points, while recent candidates can qualify without multiple loss years. Recommended change: retain separate recent-change and sustained-change categories. For sustained change, explicitly require consecutive qualifying observations including the latest period, with a documented treatment of missing years.
+8.4 Evidence is correlated, and tiers are uncalibrated
+Current: NDVI, NDBI and Dynamic World contribute to one weighted score. Dynamic World also derives from Sentinel-2, and nested thresholds receive cumulative points. [2, 5] Implication: these are not ten independent pieces of evidence; a high score is not a known probability. Recommended change: call the classes evidence tiers, calibrate on independent labels, and test each component through ablation before claiming improved reliability.
+8.5 Scope and status must be stated accurately
+Current: the script screens final 2026 candidates against a 2021 baseline. Implication: it is not a complete inventory of pre-2021 occupation or every disturbance that later recovered. It does not predict future encroachment or identify actors. Recommended change: describe the product as retrospective land-change screening for potential encroachment verification, and preserve a separate event history if all past disturbances are of interest.
+9. Implementation checks before using totals
+9.1 Fix the analysis grid explicitly
+The script specifies a projected CRS for the grid and raster exports, but does not consistently supply that same CRS and alignment to connected-patch operations, vectorisation and reducers. Earth Engine composites can have a default WGS84, one-degree projection when source projections differ; calculations are requested at downstream scale/projection. This is a consistency risk, not proof that every existing result is wrong. [7]
+Action: verify image projections and use one documented analysis CRS, scale and pixel alignment throughout, particularly for connectedPixelCount, reduceToVectors and area statistics. Merely exporting at 10 m does not establish that all earlier patch decisions used the same grid. [7–9]
+9.2 Respect mixed spatial resolution
+B4/B8 provide 10 m inputs, but B11 is 20 m. Resampling B11 to 10 m does not add independent 10 m SWIR detail. The 500 m² mapping unit therefore should not be described as a proven minimum detectable construction size. Document resampling choices and test small/narrow-feature performance. [1, 13]
+9.3 Treat missing data as unknown, not stable
+The expanded script does not explicitly test whether each annual collection is empty or whether each pixel has enough valid observations. Mask propagation through annual sums and scores can exclude otherwise plausible candidates. A zero-candidate area reduction can also return null. [C2]
+Action: calculate scene and per-pixel observation counts, maintain a visible no-data class, enforce a minimum evidence rule, and return zero area only after confirming valid coverage with no candidates. In the original loss/stable/gain map, masked tests in where() can leave the starting stable value unchanged unless the valid-data mask is applied. [12]
+9.4 Reconcile raster, polygon and grid totals
+The main area and grid calculations use the connected-pixel mask, whereas exported polygons are subsequently split by year/tier and filtered again. Consequently, all three products need not describe exactly the same retained footprint. Action: choose one final geometry/mask definition, recompute all summaries from it, and check agreement within a documented numerical tolerance. [C2]
+9.5 Check fields, geometry and ambiguous dates
+Use unique SHP field names of at most 10 characters, check that geometry types/projections meet export requirements, and preserve an export dictionary. Treat first_year = 0 as undated under the rule, not year zero. Verify imported boundary type and geometry before running exports. [C2; 10]
+9.6 Do not confuse task creation with completion
+The script defines lazy computations and export tasks; a console message is not proof that calculations or Drive exports succeeded. Confirm finished tasks, inspect the resulting files, and record the actual scene dates and parameters. No run log or exported candidate dataset was supplied for this report.
+10. Validation, evidence of benefit and conclusion
+10.1 What needs independent verification?
+Validate physical land-cover change using dated reference imagery and field observations. Evaluate encroachment status separately using boundary and permission evidence. Dynamic World is a model input, not independent ground truth for this workflow. [2; C2]
+A defensible evaluation samples both flagged and unflagged areas, uses a probability-based design, and reports class-specific errors and area uncertainty. Label quality, sampling design and estimation must be consistent. This follows established land-change accuracy-assessment guidance. [11]
+10.2 How to demonstrate the actual advantage
+Compare NDVI-only, NDVI plus NDBI, those indicators plus Dynamic World, and the full workflow. Keep the boundary, seasons, reference years, evaluation samples and pixel grid identical so that differences can be attributed to the added components. This comparison is proposed, not completed.
+For binary change labels, precision = TP/(TP + FP), recall = TP/(TP + FN), and F1 = 2TP/(2TP + FP + FN). TP denotes correctly detected change, FP a false alert and FN a missed change. A stratified sampling design needs appropriate weighting for population-level estimates. Overall accuracy alone can obscure errors when change is rare. [11]
+10.3 What can currently be reported?
+The material supports describing the workflow and parameters, but not a measured area, accuracy, confirmed case count, time saving or performance superiority. The code combines existing indices and an existing land-cover model; it does not train a new architecture. [C2]
+10.4 Conclusion
+This work is valuable as an explainable, repeatable screening framework that links observed change to locations, mapped area, evidence tiers and inspection grids. Its immediate advantage is operational organisation and traceability. Its scientific advantage must be demonstrated through a controlled comparison and independent validation. Match the seasonal windows, validate the baseline, stabilise the analysis grid and reconcile final footprints before using area totals. The appropriate end product is a shortlist for verification—not a stand-alone declaration of encroachment.
+References and source notes
+Primary basis: the supplied scripts. External sources below verify dataset/API properties and support recommended validation practices. Documentation accessed 9 September 2026. Reference titles link to their source where available.
+[C1] User-supplied “Pasted text(20260903-090512).txt”. Active 2024–2026 NDVI analysis and commented multi-year alternative. Uploaded source; not an execution record.
+[C2] Expanded “KUKRAIL FOREST: MULTI-YEAR POTENTIAL ENCROACHMENT DETECTION” JavaScript in the preceding conversation, sections 1–56. Basis for the implemented-rule descriptions and static findings.
+[1] Google Earth Engine. Harmonized Sentinel-2 MSI: MultiSpectral Instrument, Level-2A (SR). Dataset catalogue.
+[2] Google Earth Engine. Dynamic World V1. Dataset catalogue.
+[3] U.S. Geological Survey. Landsat Normalized Difference Vegetation Index.
+[4] Y. Zha, J. Gao and S. Ni (2003). Use of normalized difference built-up index in automatically mapping urban areas from TM imagery. International Journal of Remote Sensing, 24(3), 583–594. DOI: 10.1080/01431160304987.
+[5] C. F. Brown, S. P. Brumby, B. Guzder-Williams et al. (2022). Dynamic World, Near real-time global 10 m land use land cover mapping. Scientific Data, 9, 251. DOI: 10.1038/s41597-022-01307-4.
+[6] Google Earth Engine. ee.ImageCollection.filterDate. API reference.
+[7] Google Earth Engine. Projections. Developer guide.
+[8] Google Earth Engine. ee.Image.connectedPixelCount. API reference.
+[9] Google Earth Engine. ee.Image.reduceToVectors. API reference.
+[10] Google Earth Engine. Exporting Table and Vector Data. Developer guide.
+[11] P. Olofsson, G. M. Foody, M. Herold, S. V. Stehman, C. E. Woodcock and M. A. Wulder (2014). Good practices for estimating area and assessing accuracy of land change. Remote Sensing of Environment, 148, 42–57. DOI: 10.1016/j.rse.2014.02.015.
+[12] Google Earth Engine. ee.Image.where. API reference.
+[13] Google Earth Engine. Resampling and Reducing Resolution. Developer guide.
+[14] Google Earth Engine. ee.Image.pixelArea. API reference.
+
+
+=== TABLES ===
+
+--- Table 1 ---
+Report basis | Assessment status
+Original uploaded NDVI script [C1] and expanded screening script in this conversation [C2]. | Static workflow review. No Earth Engine execution or independent field validation was performed for this report.
+The expanded script compares seasonal observations from 2021 to 2026. | No measured encroachment area, classification accuracy or confirmed cases are available in the supplied material.
+--- Table 2 ---
+Central conclusion Use the map to decide where to investigate, not to declare that an encroachment has occurred. The present “confidence” classes are heuristic evidence tiers, not calibrated probabilities.
+--- Table 3 ---
+Aspect | Original active script [C1] | Expanded script [C2]
+Main comparison | 2024 versus 2026 NDVI | 2021 reference versus 2026, with intermediate years
+Evidence | NDVI change thresholds | NDVI, NDBI, Dynamic World and repeated-loss count
+Quality control | Scene cloud percentage <15% | Scene cloud percentage <30% plus selected SCL masks
+Decision output | Loss, stable and gain classes | Candidate mask and three heuristic evidence tiers
+Management output | Map layers, chart and grid | Candidate polygons, areas, grid priorities and exports
+--- Table 4 ---
+Processing sequence Study boundary → image filtering and cloud masking → seasonal composites → NDVI/NDBI and probability changes → repeated-loss count and evidence score → candidate mask → patch filtering and polygon conversion → area/grid summaries → map review and GIS export. [C2]
+--- Table 5 ---
+Indicator | Condition at the pixel | Points
+L: NDVI loss | ΔNDVI < −0.10 | 2
+L₂: stronger loss | ΔNDVI < −0.20 | 1
+N: NDBI increase | ΔNDBI > 0.05 | 1
+B: built probability increase | Δb > 0.10 | 2
+U: current built signal | b₂₀₂₆ > 0.25 | 1
+U₂: stronger built signal | b₂₀₂₆ > 0.40 | 1
+T: tree probability decline | Dₜ > 0.15 | 1
+R: bare probability increase | Δr > 0.10 | 1
+P₂: repeated loss | P ≥ 2 | 2
+P₃: more repeated loss | P ≥ 3 | 1
+--- Table 6 ---
+How to interpret the score A higher score means that more of the chosen rules were satisfied. It does not establish a particular probability of encroachment or demonstrate independence among the indicators.
+--- Table 7 ---
+Code and current label | Score among retained candidates | Recommended reading
+1: Moderate / yellow | 5–6 | Moderate evidence tier
+2: High / orange | 7–8 | Higher evidence tier
+3: Very High / red | 9–13 | Highest evidence tier in this rule set
+--- Table 8 ---
+Output | Practical use | Interpretive limit
+2021/2026 imagery and change layers | Examine before/after context and spectral change | Seasonal composites, not photographs from one exact day
+Candidate and evidence-tier maps | Locate patches for detailed review | Rule-based candidates only
+First-year raster | Organise historical-image review | First flagged seasonal year, not proven event date
+Candidate SHP/KML polygons | GIS overlay and site-based records | Geometry must be checked; ownership is not inferred
+400 m grid statistics | Rank grids by mapped candidate area | Priority is area-based, not verified severity
+Annual NDVI/built charts | Summarise study-area trends | A whole-area mean can hide local changes
+--- Table 9 ---
+Illustrative example only The numbers below are invented to explain the rules. They are not measurements from Kukrail and must not be presented as study results.
+--- Table 10 ---
+Evidence for one hypothetical patch | Value | Interpretation under the code
+NDVI in 2021 → 2026 | 0.72 → 0.39 | ΔNDVI = −0.33; both loss thresholds pass
+NDBI in 2021 → 2026 | −0.18 → 0.06 | ΔNDBI = +0.24; increase passes
+Built probability in 2021 → 2026 | 0.04 → 0.46 | Increase and both current-built thresholds pass
+Trees probability in 2021 → 2026 | 0.81 → 0.22 | Tree decline = 0.59; threshold passes
+Bare probability in 2021 → 2026 | 0.03 → 0.15 | Bare increase = 0.12; threshold passes
+Years with NDVI loss | 2024, 2025 and 2026 | P = 3; both repeated-loss thresholds pass
+Retained area after all filters | 2,000 m² | 0.20 ha; above the chosen polygon minimum
+--- Table 11 ---
+Boundary of the claim A satellite-derived change is an observation about land cover. A determination of encroachment requires information about boundaries, rights or permissions that this code does not contain.
+--- Table 12 ---
+Evaluation question | Measure to report
+How many alerts are correct? | Precision / user’s accuracy, with uncertainty
+How many real changes are missed? | Recall / producer’s accuracy; include unflagged samples
+How well do mapped patches overlap reference patches? | Intersection over Union (IoU), using a specified matching unit
+Is mapped area trustworthy? | Reference-adjusted area and confidence interval
+Does the method help inspection planning? | Verified cases per reviewed site and review effort under a fair comparison
