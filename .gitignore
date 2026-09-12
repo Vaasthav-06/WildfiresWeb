@@ -16,4 +16,6 @@ venv/
 *.tiff
 data/imagery/**/*.tif
 data/imagery/**/*.tiff
-
+*.aux
+*.log
+*.out
