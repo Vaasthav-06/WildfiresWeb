@@ -10,6 +10,14 @@
 \usepackage{array}
 \usepackage{url}
 \usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{balance}
+\usepackage{enumitem}
+\setlist{topsep=2pt,itemsep=1.5pt,parsep=0pt}
+
+\setlength{\abovedisplayskip}{4.5pt}
+\setlength{\belowdisplayskip}{4.5pt}
+\setlength{\jot}{1.5pt}
 
 \hypersetup{
     colorlinks=true,
@@ -35,7 +43,7 @@ Effective fire management in diverse South Asian ecosystems demands an operation
 In this paper, we present an end-to-end, dual-stage geospatial intelligence framework operationalized at continental scale across India. In Stage~1, we introduce a day-ahead landscape fire risk forecasting engine operating on a $0.1^\circ$ ($\approx 11$~km) grid. Integrating eight years (2018--2025) of multi-source Earth observation records comprising 6.92~million cell-days (6,923,654 records: 3,461,827 active fire detections and 3,461,827 date-matched controls) from NASA FIRMS VIIRS, ECMWF ERA5 reanalysis, MODIS EVI, SRTM elevation, and ESA WorldCover, we engineer 14 physics-informed atmospheric and fuel derivatives with a strict backward lag ($D-1$). To eliminate seasonal memorization, Date-Conditional Negative Sampling (DCNS) pairs confirmed fires exclusively with non-burning cells observed on the exact same date. Evaluated on a strict future temporal holdout (2024--2025, 1.58~million records; 49.6\% positive prevalence), our benchmark Stacking Ensemble achieves a test ROC-AUC of 0.9533, a PR-AUC of 0.9357, and a sampled benchmark precision of 88.71\%, while a streamlined dual CatBoost+XGBoost soft-voting ensemble is operationalized for low-latency ($<50$~ms) web serving alongside an automated Himalayan cryospheric filter. Spatial generalization via Leave-One-Zone-Out cross-validation across six Indian ecological zones demonstrates out-of-region robustness (mean AUC 0.8486, recall $>0.950$).
 In Stage~2, our framework transitions to post-fire recovery and ecological protection through a bi-temporal change detection pipeline. By computing five differential spectral indices ($\Delta\text{NDVI}$, $\Delta\text{EVI}$, $\Delta\text{NBR}$, $\Delta\text{NDMI}$, and $\Delta\text{BSI}$) alongside site-specific Random Forest classifiers across five critical conservation reserves (Corbett National Park, Similipal National Park, Jyotikuchi Dhopolia Hill, Laisong Reserved Forest, and Kukrail Reserve Forest), a multi-criteria consensus rule ($\ge 3/5$ signals) successfully categorizes post-fire landscape dynamics into forest degradation, clear-cutting, agricultural conversion, infrastructure encroachment, and burn scars. In Kukrail Reserve Forest, a multi-year screening pipeline (2021--2026) detected 58 candidate encroachment zones covering 55.38~ha, structured into a 3-tier evidence hierarchy to focus field-patrol verification.
 \end{abstract}
-
+\vspace{-1.5ex}
 \begin{IEEEkeywords}
 Wildfire risk forecasting, date-conditional negative sampling, spatial generalization, stacking ensemble, post-fire disturbance, land encroachment detection, differential spectral indices, Sentinel-2, ERA5 reanalysis, Kukrail Reserve Forest, urban-wildland interface.
 \end{IEEEkeywords}
@@ -122,7 +130,7 @@ Our framework formulates two harmonized feature representations:
 \caption{Dataset Partitioning and Ground-Truth Statistics}
 \label{tab:partitions}
 \centering
-\footnotesize
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{llcc}
 \toprule
 \textbf{Split Partition} & \textbf{Temporal Span} & \textbf{Cell-Days} & \textbf{Class Balance} \\
@@ -133,7 +141,8 @@ Held-Out Test Set & 2024--Oct 2025 & 1,577,270 & 1:1 Future Holdout \\
 \midrule
 \textbf{Total Corpus} & \textbf{2018--2025} & \textbf{6,923,654} & \textbf{3,461,827 / 3,461,827} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsubsection{Dataset Statistics and Partitioning}
@@ -157,21 +166,18 @@ We acquire cloud-free Sentinel-2 and Landsat surface reflectance composites at p
 \item \textbf{Similipal National Park} (Odisha; $22.23^\circ\text{N}, 86.41^\circ\text{E}$; 2,750~km$^2$): Moist/dry deciduous plateau with intense seasonal leaf-shedding.
 \item \textbf{Jyotikuchi Dhopolia Hill} (Assam; $26.17^\circ\text{N}, 91.77^\circ\text{E}$; 85~km$^2$): Hilly urban-wildland fringe facing post-fire settlement clearing.
 \item \textbf{Laisong Reserved Forest} (Assam; $25.85^\circ\text{N}, 92.95^\circ\text{E}$; 450~km$^2$): Tropical evergreen bamboo brakes experiencing shifting agriculture.
-\item \textbf{Kukrail Reserve Forest} (Lucknow, Uttar Pradesh; $26.905^\circ\text{N}, 80.982^\circ\text{E}$; 7.28~km$^2$ / 728~ha): Peri-urban reserve forest under acute infrastructural and demographic encroachment pressure along the Kukrail Nala riverine corridor.
+\item \textbf{Kukrail Reserve Forest} (Lucknow, Uttar Pradesh; $26.905^\circ\text{N}, 80.982^\circ\text{E}$; 7.28~km$^2$ / 728~ha): Peri-urban reserve forest under acute demographic encroachment along the Kukrail Nala corridor.
 \end{itemize}
 
 \subsubsection{Multi-Index Differential Spectral Indicators}
 Five distinct spectral delta indices ($\Delta = \text{Index}_{T_1} - \text{Index}_{T_2}$) are derived per pixel:
 \begin{align}
-\Delta\text{NDVI} &= \left(\frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + \rho_{\text{Red}}}\right)_{T_1} - \left(\frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + \rho_{\text{Red}}}\right)_{T_2} \label{eq:dndvi} \\
-\Delta\text{EVI} &= 2.5 \times \left[ \left(\frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + 6\rho_{\text{Red}} - 7.5\rho_{\text{Blue}} + 1}\right)_{T_1} \right. \nonumber \\
-&\quad \left. - \left(\frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + 6\rho_{\text{Red}} - 7.5\rho_{\text{Blue}} + 1}\right)_{T_2} \right] \label{eq:devi} \\
-\Delta\text{NBR} &= \left(\frac{\rho_{\text{NIR}} - \rho_{\text{SWIR2}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR2}}}\right)_{T_1} - \left(\frac{\rho_{\text{NIR}} - \rho_{\text{SWIR2}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR2}}}\right)_{T_2} \label{eq:dnbr} \\
-\Delta\text{NDMI} &= \left(\frac{\rho_{\text{NIR}} - \rho_{\text{SWIR1}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR1}}}\right)_{T_1} - \left(\frac{\rho_{\text{NIR}} - \rho_{\text{SWIR1}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR1}}}\right)_{T_2} \label{eq:dndmi} \\
-\Delta\text{BSI} &= \left(\frac{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) - (\rho_{\text{NIR}} + \rho_{\text{Blue}})}{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) + (\rho_{\text{NIR}} + \rho_{\text{Blue}})}\right)_{T_2} \nonumber \\
-&\quad - \left(\frac{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) - (\rho_{\text{NIR}} + \rho_{\text{Blue}})}{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) + (\rho_{\text{NIR}} + \rho_{\text{Blue}})}\right)_{T_1} \label{eq:dbsi}
+\text{NDVI} &= \frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + \rho_{\text{Red}}}, \quad \text{NBR} = \frac{\rho_{\text{NIR}} - \rho_{\text{SWIR2}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR2}}} \label{eq:ndvi_nbr} \\
+\text{NDMI} &= \frac{\rho_{\text{NIR}} - \rho_{\text{SWIR1}}}{\rho_{\text{NIR}} + \rho_{\text{SWIR1}}} \label{eq:ndmi} \\
+\text{EVI} &= 2.5 \cdot \frac{\rho_{\text{NIR}} - \rho_{\text{Red}}}{\rho_{\text{NIR}} + 6\rho_{\text{Red}} - 7.5\rho_{\text{Blue}} + 1} \label{eq:evi} \\
+\text{BSI} &= \frac{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) - (\rho_{\text{NIR}} + \rho_{\text{Blue}})}{(\rho_{\text{SWIR1}} + \rho_{\text{Red}}) + (\rho_{\text{NIR}} + \rho_{\text{Blue}})} \label{eq:bsi}
 \end{align}
-where $\Delta\text{NDVI}$ and $\Delta\text{EVI}$ capture photosynthetic canopy loss, $\Delta\text{NBR}$ tracks char scorch, $\Delta\text{NDMI}$ measures foliar moisture deficit, and $\Delta\text{BSI}$ measures exposed bare earth and new construction.
+with differential deltas defined as $\Delta\text{Index} = \text{Index}_{T_1} - \text{Index}_{T_2}$ for canopy and moisture indices ($\Delta\text{NDVI}$, $\Delta\text{EVI}$, $\Delta\text{NBR}$, $\Delta\text{NDMI}$), and $\Delta\text{BSI} = \text{BSI}_{T_2} - \text{BSI}_{T_1}$ for bare soil and built construction. Here, $\Delta\text{NDVI}$ and $\Delta\text{EVI}$ capture photosynthetic canopy loss, $\Delta\text{NBR}$ tracks char scorch, $\Delta\text{NDMI}$ measures foliar moisture deficit, and $\Delta\text{BSI}$ measures exposed bare earth and new construction.
 
 \subsubsection{Site-Specific Classification and Consensus Rules}
 For each reserve testbed, a dedicated Random Forest classifier trained on ESA WorldCover ground truth maps six operational classes: Forest (0), Agriculture (1), Settlement/construction (2), Bare soil (3), Water (4), and Other vegetation (5).
@@ -204,25 +210,26 @@ In Kukrail Reserve Forest, where land pressure is cumulative and peri-urban, we 
 \caption{Heuristic Evidence Scoring Indicators for Kukrail}
 \label{tab:kukrail_scores}
 \centering
-\footnotesize
-\begin{tabular}{lp{2.4cm}p{2.8cm}c}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lllc}
 \toprule
 \textbf{Symbol} & \textbf{Pixel Condition} & \textbf{Description} & \textbf{Points} \\
 \midrule
-$L$ & $\Delta\text{NDVI} < -0.10$ & Primary canopy loss & 2 \\
-$L_2$ & $\Delta\text{NDVI} < -0.20$ & Severe canopy loss & 1 \\
-$N$ & $\Delta\text{NDBI} > 0.05$ & Built-up expansion & 1 \\
+$L$ & $\Delta\text{NDVI} < -0.10$ & Primary canopy vegetation loss & 2 \\
+$L_2$ & $\Delta\text{NDVI} < -0.20$ & Severe canopy vegetation loss & 1 \\
+$N$ & $\Delta\text{NDBI} > 0.05$ & Built-up index expansion & 1 \\
 $B$ & $\Delta b > 0.10$ & Built probability increase & 2 \\
-$U$ & $b_{2026} > 0.25$ & Terminal built presence & 1 \\
-$U_2$ & $b_{2026} > 0.40$ & Strong terminal built & 1 \\
+$U$ & $b_{2026} > 0.25$ & Terminal built-up presence & 1 \\
+$U_2$ & $b_{2026} > 0.40$ & Strong terminal built-up signal & 1 \\
 $T$ & $D_t > 0.15$ & Tree probability decline & 1 \\
-$R$ & $\Delta r > 0.10$ & Bare soil increase & 1 \\
-$P_2$ & $P \ge 2$ & Loss across $\ge 2$ years & 2 \\
-$P_3$ & $P \ge 3$ & Sustained loss $\ge 3$ yrs & 1 \\
+$R$ & $\Delta r > 0.10$ & Bare soil probability increase & 1 \\
+$P_2$ & $P \ge 2$ & Repeated loss across $\ge 2$ years & 2 \\
+$P_3$ & $P \ge 3$ & Sustained loss across $\ge 3$ years & 1 \\
 \midrule
 \multicolumn{3}{l}{\textbf{Theoretical Maximum Score}} & \textbf{13} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \section{Experiments and Results}
@@ -233,9 +240,10 @@ Table~\ref{tab:benchmark} reports the quantitative performance of the Stacking E
 \caption{Benchmark Test Performance of Stacking Ensemble (1:1 Date-Conditional Evaluation Partition)}
 \label{tab:benchmark}
 \centering
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lc}
 \toprule
-\textbf{Evaluation Metric} & \textbf{Sampled Benchmark Value (2024--2025)} \\
+\textbf{Evaluation Metric} & \textbf{\shortstack{Sampled Benchmark\\Value (2024--2025)}} \\
 \midrule
 ROC-AUC & 0.9533 \\
 Precision-Recall AUC (PR-AUC) & 0.9357 \\
@@ -247,16 +255,15 @@ F1-Score & 0.8907 \\
 Expected Calibration Error (Full Holdout) & 0.0252 \\
 ECE (Prospective Evaluation Slice) & 0.0097 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
-
-\subsection{Comparison with Baseline Models and Physical Ratings}
-Table~\ref{tab:model_comp} compares the candidate machine learning architectures against traditional fire rating systems evaluated across the identical 1:1 sampled test partition.
 
 \begin{table*}[t]
 \caption{Comparison with Base Models and Traditional Baselines (Evaluated on 1:1 Sampled Test Set)}
 \label{tab:model_comp}
 \centering
+\small
 \begin{tabular}{lcccccc}
 \toprule
 \textbf{Model Architecture} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Brier} & \textbf{Precision} & \textbf{Recall} & \textbf{F1-Score} \\
@@ -275,6 +282,8 @@ XGBoost & \textbf{0.9571} & \textbf{0.9433} & \textbf{0.0770} & 0.8509 & 0.9589 
 \end{tabular}
 \end{table*}
 
+\subsection{Comparison with Baseline Models and Physical Ratings}
+Table~\ref{tab:model_comp} compares candidate machine learning architectures against traditional fire rating systems evaluated across the identical 1:1 sampled test partition:
 \begin{enumerate}
 \item \textit{Failure of Canonical FWI:} The Canadian FWI achieves an ROC-AUC of only 0.3736. While its recall is high (0.9773), it triggers ubiquitous false alarms across fuel-empty arid plains due to the absence of vegetation moisture constraints.
 \item \textit{Non-Linear Ensembles vs. Linear Models:} Gradient boosting trees outperform Logistic Regression by more than 7.0\% in ROC-AUC (0.9571 vs 0.8832) and 11.0\% in PR-AUC (0.9433 vs 0.8327).
@@ -285,7 +294,7 @@ XGBoost & \textbf{0.9571} & \textbf{0.9433} & \textbf{0.0770} & 0.8509 & 0.9589 
 \subsection{Operational Serving Latency and Runtime Deployment}
 In production web serving, the 5-model Stacking Ensemble requires sequential execution of all five estimators followed by Level-1 meta-inference, inducing an average latency of 184~ms per spatial batch. In contrast, the dual CatBoost+XGBoost Soft-Voting Ensemble achieves sub-42~ms inference while preserving 0.9525 ROC-AUC and 94.10\% recall. Consequently, the dual voting ensemble was integrated into the production FastAPI server, while the Stacking model serves as the offline verification standard.
 
-\subsection{Spatial Generalization: Leave-One-Zone-Out Cross-Validation}
+\subsection{Spatial Generalization: Leave-One-Zone-Out Validation}
 To assess true geographic transferability across India's bio-climatic zones, we executed Leave-One-Zone-Out (LOZO) cross-validation across six ecological zones: Central Dry Deciduous (AUC 0.8641, Recall 0.962), North-East Moist (AUC 0.8415, Recall 0.951), Western Himalaya (AUC 0.8435, Recall 0.950), Peninsular Coast \& Ghats (AUC 0.8523, Recall 0.954), Indo-Gangetic Plains (AUC 0.8390, Recall 0.948), and Rajasthan Arid (AUC 0.8512, Recall 0.957). The continental out-of-region average ROC-AUC reaches 0.8486, with recall consistently exceeding 0.950 (mean recall 0.9707), confirming that our physics-derived features capture combustion thermodynamics independently of localized training distributions.
 
 \subsection{Confusion Analysis and Operational Alert Burden}
@@ -305,7 +314,7 @@ Table~\ref{tab:thresholds} presents operational decision regimes. Under a life-s
 \caption{Decision Threshold Regimes on 1:1 Evaluation Partition}
 \label{tab:thresholds}
 \centering
-\footnotesize
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
 \textbf{Decision Regime} & \textbf{Threshold} & \textbf{Recall} & \textbf{Sampled Prec.} & \textbf{F1-Score} \\
@@ -314,7 +323,8 @@ Default ($\tau = 0.50$) & 0.5000 & 0.8942 & 0.8871 & 0.8907 \\
 Youden's $J$ ($\tau = 0.26$) & 0.2563 & 0.9411 & 0.8639 & 0.9009 \\
 Cost-Sensitive ($C_{\text{FN}}/C_{\text{FP}} = 10$) & 0.0217 & 0.9927 & 0.7787 & 0.8728 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Explainability and Biophysical Phase Space}
@@ -333,7 +343,7 @@ In Stage~2, bi-temporal differential processing was evaluated across the five co
 \item Tier~2 (High Evidence, $7 \le S \le 8$): 22 zones (24.50~ha), representing multi-year progressive canopy loss accompanied by bare ground preparation.
 \item Tier~3 (Very High Evidence, $9 \le S \le 13$): 12 zones (12.68~ha), representing high-confidence built-up conversion with elevated $\Delta\text{BSI}$ and terminal built signals ($b_{2026} > 0.40$).
 \end{itemize}
-Over 71\% of candidate zones clustered within 250~m of the administrative boundary and along the unbuffered riparian banks of the Kukrail Nala stream. All candidate polygons export to standard GeoJSON and KML carrying complete provenance attributes (\texttt{enc\_id}, \texttt{area\_ha}, \texttt{NDVI\_change}, \texttt{NDBI\_change}, \texttt{built\_change}, \texttt{tree\_drop}, \texttt{persistence}, \texttt{first\_year}, and \texttt{enc\_score}).
+Over 71\% of candidate zones clustered within 250~m of the administrative boundary and along the unbuffered riparian banks of the Kukrail Nala stream. All candidate polygons export to standard GeoJSON and KML formats carrying complete provenance attributes: candidate identifier (\texttt{enc\_id}), mapped footprint (\texttt{area\_ha}), spectral deltas (\texttt{NDVI\_change}, \texttt{NDBI\_change}), land-cover shifts (\texttt{built\_change}, \texttt{tree\_drop}), persistence count, first flagged year, and composite evidence score (\texttt{enc\_score}).
 \end{itemize}
 
 \section{Discussion}
@@ -342,6 +352,8 @@ The dual-stage architecture bridges the traditional divide between emergency dis
 
 \subsection{Safeguards and Validation in Urban-Fringe Encroachment}
 As demonstrated in Kukrail, satellite screening tools provide statistical evidence of land-cover transition, not legal proof of illicit encroachment. Legitimate silvicultural activities (e.g., nursery preparation, forest department road maintenance) can mimic clearing signatures. Consequently, our framework outputs are designed as \textit{inspection prioritization shortlists} organized into 400~m surveillance grids. To transition heuristic tiers into calibrated probabilities, an operational closed-loop verification protocol evaluates User's Accuracy (Precision), Producer's Accuracy (Recall), and geometric Intersection-over-Union (IoU) between satellite polygons and cadastral boundary surveys.
+
+\balance
 
 \subsection{Role of Physics-Informed Feature Engineering}
 Our experimental results demonstrate that gradient boosted models achieve peak discriminatory performance through thermodynamics-based feature construction rather than brute-force ingestion of raw radiometric bands. Derived metrics such as Dynamic Drying Power ($U_{10\text{m}}\times\text{VPD}$) and Saturated Vapor Pressure (SVP) explicitly supply governing physical equations of evaporative suction and kinetic ventilation, allowing shallow tree splits to resolve non-linear ignition boundaries.
