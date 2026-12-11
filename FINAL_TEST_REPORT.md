@@ -5,18 +5,18 @@ Date: 2026-12-12. Branch `website-optimization`, uncommitted work (66 changed fi
 **Setup:** production build (`npm run build` + `next start`, port 3000) and backend (`uvicorn`, `127.0.0.1:8000`) from `WILDFIRE_WEB/venv`. No database (`DATABASE_URL` not set), no FIRMS key, no Sentinel Hub key. Browser: the app's built-in browser pane. All numbers are single runs on a warm local machine unless stated.
 
 ## 0. Update: B1, B2 (and B5) fixed, 2026-12-12
-After this report was first written, B1 and B2 were fixed and re-tested (see section 9). Tables below are updated where the result changed; the original measurements are kept for comparison.
+After this report was first written, B1 and B2 were fixed and re-tested (see section 9). Tables below are updated where the result changed; the original measurements are kept for comparison. Section 10 records the final check: **no critical or high-severity bug is open**, and the work is now committed (`da4413b`).
 
 ## 1. Short verdict
 - **Speed work (Phases 2-4): works.** Big wins are real: heatmap 3-6 ms, cached prediction 3 ms, region analysis cached 3 ms, `/gis-portal` first paint 1,372 -> 316 ms.
-- **Correctness (Phase 1): one item left.** The false-"Extreme" heatmap problem (B1) and the wrong popup number (B2) are now fixed. Still open: `/model-explanation` spins forever when the backend is down (B3).
+- **Correctness (Phase 1): passes.** The false-"Extreme" heatmap problem (B1), the wrong popup number (B2) and the endless spinner on `/model-explanation` (B3, section 11) are now fixed. B4 (database outage hidden on some routes) is still open.
 - **Deployment: not ready for production yet.** Fine for a demo or staging. See section 8.
 
 ## 2. Phase status
 | Phase | Status | Why |
 |---|---|---|
 | 0 Measure (baseline) | **PASS** | Baseline exists in `WEBSITE_AUDIT.md`; all numbers re-measured below. |
-| 1 Correctness | **FAIL (1 of 4 criteria)** | Heatmap > 0 points: pass. DB outage 503: pass on the converted routes. Weather-failure warning: **now pass** (heatmap banner and popup notice both seen live, section 9). Backend-down error state: **fail** on `/model-explanation` (endless spinner, bug B3). |
+| 1 Correctness | **PASS** (was FAIL until B3 was fixed, section 11) | Heatmap > 0 points: pass. DB outage 503: pass on the converted routes. Weather-failure warning: **now pass** (heatmap banner and popup notice both seen live, section 9). Backend-down error state: **now pass** on `/model-explanation` (message and "Try again" button, section 11). |
 | 2 Backend speed | **PASS** | All targets met with the real model and live weather (one browser click took 2.34 s because the weather service itself was slow). |
 | 3 Background and data | **PASS, 1 item NOT TESTED** | `scan-all` returns in 4 ms with a job id; no request over 5 s. `EXPLAIN` index check not tested (no database). |
 | 4 Frontend load | **PASS** (Lighthouse NOT TESTED) | Smaller first-load JS, LCP 396 ms on `/`, no direct `fetch` in map components. |
@@ -75,7 +75,7 @@ After this report was first written, B1 and B2 were fixed and re-tested (see sec
 | 4 | Heatmap re-filtered per request | **Resolved** | 3.5-6 ms. |
 | 5 | Heatmap refresh holds lock | **Resolved, changed** | Still computed outside the lock (4-11 ms during 30 parallel requests). The 4-thread parallel weather fetch was replaced by paced chunks (B1 fix), so a refresh now takes ~2.5 min in the background instead of ~4 s; requests are unaffected. |
 | 6 | `scan-all` blocks | **Resolved** | 202 + job id in 4 ms; status endpoint works. |
-| 7 | No frontend error handling | **Partly resolved** | `/monitoring` shows "Cannot reach the server" / "Database unavailable". `/model-explanation` spins forever (B3); `/gis` silently shows "0 zones" on a 503 (B4). `error.tsx` was not triggered by a real render error. |
+| 7 | No frontend error handling | **Partly resolved** | `/monitoring` shows "Cannot reach the server" / "Database unavailable". `/model-explanation` now shows an error message (B3 fixed); `/gis` silently shows "0 zones" on a 503 (B4). `error.tsx` was not triggered by a real render error. |
 | 8 | DB failure returns `[]` | **Partly resolved** | `/gis/map-data`, `/monitoring/history` give 503. Login, `scan-all`, `/gis/pois`, `/deforestation/map-data` still hide the outage (B4). |
 | 9 | Very large client pages | **Partly resolved** | First-load JS down 2-5%; large pages were not split. |
 | 10 | Components bypass React Query | **Partly resolved** | 0 direct `fetch` in map components. Still direct in 10 files: 7 pages plus `AuthProvider`, `Chatbot`, `TopRisksPanel`. |
@@ -93,7 +93,7 @@ Summary (after the B1/B2 fix): 9 resolved, 7 partly resolved, 0 unresolved.
 |---|---|---|---|
 | B1 | ~~High~~ **FIXED** | **Heatmap shows false high risk when the weather service blocks us, with no warning.** The heatmap asks Open-Meteo for weather at ~1,100 places every 5 minutes. That is roughly 13,000 places an hour, which is likely above the free tier's hourly limit, so the service starts answering HTTP 429 "Hourly API request limit exceeded" (seen twice today). The heatmap then uses the fixed fallback weather (30 C, 40 %, 5 m/s) for every point and is shown as real. Measured: with blocked weather the median heatmap risk was **82.6 %** (almost all "Extreme"); after a clean refresh it was **35.8 %**. At 25.0 N, 77.1 E the blocked heatmap said 93.3 % while live `/predict` said 44.3 %. Right after a successful refresh `/predict` also returned `weather_degraded: true`, which fits the refresh itself using up the limit. | Start the backend when Open-Meteo returns 429 (or run several refreshes). `GET /api/v1/heatmap`: nearly all points 83-94 %. Compare with `GET /api/v1/predict?lat=25.0&lon=77.1` once weather works. Fix ideas: refresh less often, cache weather per cell, mark the heatmap `degraded` and show a banner. |
 | B2 | ~~Medium-High~~ **FIXED** | **Point popup shows the heatmap value, not the model's prediction for the clicked point.** The popup shows the nearest heatmap point's risk ("Extreme — matches heatmap overlay") next to the live weather from `/predict`. Combined with B1 this is badly misleading. | `/` -> Predict Mode -> click near 22.51 N, 79.06 E. Popup said **87.6 % Extreme**; the `/predict` response for the same point said **17.9 %** (live weather). Code: `PredictionModal.tsx` uses `findNearest(...)` on heatmap points. |
-| B3 | Medium | `/model-explanation` shows an endless spinner when the backend is down. | Stop the backend, open `/model-explanation`, wait 15 s: spinner, no message. |
+| B3 | ~~Medium~~ **FIXED** | `/model-explanation` shows an endless spinner when the backend is down. | Stop the backend, open `/model-explanation`, wait 15 s: spinner, no message. |
 | B4 | Medium | Database outage is still hidden on some routes. Login says "Invalid email or password" (401) instead of "service unavailable"; `scan-all` reports `done` with 0 zones; `/gis/pois` and `/deforestation/map-data` return `[]` with 200; `/gis` page shows "0 zones" with no message even though `/gis/map-data` returned 503. | Run backend with no `DATABASE_URL`; `POST /api/v1/auth/login` with any email; open `/gis`. |
 | B5 | ~~Low-Medium~~ **FIXED** | When weather is failing, every `/predict` call hits the weather service again (not cached, no back-off), costing 200 ms to 2+ s per click and adding to the rate-limit problem. | While Open-Meteo returns 429, call the same `/predict` URL twice: both ~210-300 ms, both `weather_degraded: true`. |
 | B6 | Low | Home page requests `/api/v1/heatmap` twice on load. | Open `/`, look at network requests. |
@@ -106,7 +106,7 @@ Summary (after the B1/B2 fix): 9 resolved, 7 partly resolved, 0 unresolved.
 | Item | Reason |
 |---|---|
 | Lighthouse scores (mobile and desktop) | Lighthouse is not installed; installing it was not done. Performance API numbers are used instead (no throttling). |
-| Database routes with real data, `EXPLAIN` index use | No `DATABASE_URL`/PostGIS for this project. Pages with filled tables/charts were never seen. |
+| Database routes with real data, `EXPLAIN` index use | **Partly done (section 10):** a real Neon database is now connected; tables, indexes and login work. The tables are still empty (no zones seeded), so filled pages and `EXPLAIN` were not checked. |
 | Geo-fence and FIRMS workers, active-fire layer with data | `FIRMS_API_KEY` is empty. |
 | Satellite scans | No Sentinel Hub credentials. |
 | Chatbot answers | RAG index not loaded; the canned "unavailable" answer is returned (works as designed). |
@@ -120,10 +120,10 @@ Summary (after the B1/B2 fix): 9 resolved, 7 partly resolved, 0 unresolved.
 
 Must fix before production:
 1. ~~B1 and B2~~ fixed (section 9).
-2. Connect a real database once and check the database pages, the new indexes (`EXPLAIN`) and login.
-3. Commit the changed files (nothing is committed yet) and verify a Docker build.
+2. ~~Connect a real database once~~ done, login works (section 10). Still to do: seed zones, then check the database pages with data and the indexes with `EXPLAIN`.
+3. ~~Commit the changed files~~ done (`da4413b`, section 10). Still to do: verify a Docker build (Docker is not installed on this machine).
 
-Should fix soon: B3, B4, production API URL/CORS (issue 15), and the new note N1 below. Nice to have: B6-B10.
+Should fix soon: B4, production API URL/CORS (issue 15), and the new note N1 below. Nice to have: B6-B10.
 
 ## 9. Fix for B1, B2 and B5 (2026-12-12)
 **Root cause of B1 (confirmed live):** Open-Meteo's free tier counts every location. One heatmap refresh asks for ~1,100 places. Sent all at once, it used up the **per-minute** limit (seen: "Minutely API request limit exceeded"), which then blocked `/predict` for users. Refreshing every 5 minutes also goes far past the **daily** limit (seen later today: "Daily ... limit exceeded" after many test restarts).
@@ -160,3 +160,67 @@ Should fix soon: B3, B4, production API URL/CORS (issue 15), and the new note N1
 - First heatmap after a server start now takes ~2.5 min; until then the map shows a labelled rough estimate.
 - The daily limit was used up by today's many test restarts. Normal use (one start, a refresh every 3 h) is estimated at ~8,800 places a day plus user clicks. This estimate uses Open-Meteo's published free-tier limits (about 600/minute, 5,000/hour, 10,000/day); a paid key or self-hosting removes the limit.
 - `/predict` failed-weather results are still not cached (by design); the cool-down makes them fast instead.
+
+## 10. Final check of critical and high-priority items (2026-12-12)
+**Scope:** fix only confirmed critical and high-severity failures. No new features, no re-run of tests that already passed.
+
+**What was open at the start of this check**
+| Item | Severity | Status |
+|---|---|---|
+| B1 false "Extreme" heatmap | High | Already fixed and re-tested live (section 9). Nothing more to do. |
+| B2 popup shows heatmap value | Medium-High | Already fixed and re-tested live (section 9). Nothing more to do. |
+| Commit the work (section 8, item 3) | Must fix | **Done**: commit `da4413b` contains all section 9 files (`client.py`, `predictor.py`, `heatmap.py`, `tile_route.py`, `PredictionModal.tsx`, `HeatmapNotice.tsx`, `useHeatmap.ts`, `MapView.tsx`). Working tree is clean. |
+| Docker build (section 8, item 3) | Must fix | **NOT TESTED**: Docker is not installed on this machine. |
+| Real database check (section 8, item 2) | Must fix | **NOT TESTED**: no `DATABASE_URL` available. Needs a real database, not a code change. |
+
+No code was changed in this check: no critical or high bug was still open.
+
+**Regression check on the committed code** (the earlier tests ran on uncommitted files)
+| Check | Result |
+|---|---|
+| Backend compile (`compileall backend wildfire_engine`) | Clean |
+| Backend app import (`import backend.main`) | Loads, routes registered |
+| `tsc --noEmit` (frontend) | Clean |
+
+**Still open (all Medium or Low, so left for later on purpose):** B4 (database outage hidden on some routes), N1 (fallback weather reads high), issue 15 (production API URL/CORS), B6-B10.
+
+**Verdict unchanged:** ready for a demo or staging; not ready for production until the database and Docker checks are done and B4 is fixed. (B3 was fixed afterwards, see section 11.)
+
+## 11. Fix for B3 (2026-12-12)
+**Cause:** `/model-explanation` loaded `/api/v1/model-info` with a plain `fetch` and no error handling. When the request failed, the page kept waiting for data and showed the spinner forever.
+
+**Change** (`frontend/src/app/model-explanation/page.tsx` only): the page now uses the existing `fetchJson` helper (15 s timeout). If loading fails, it shows "Could not load model information", the reason (for example "Cannot reach the server") and a **Try again** button. Nothing else on the page changed.
+
+**Re-test (production build, `next build` + `next start`, built-in browser)**
+| Check | Before | After |
+|---|---|---|
+| Backend stopped, open `/model-explanation` | endless spinner | **error message and "Try again" button**, shown at once |
+| Start backend, press "Try again" | - | **page loads** (metrics, leaderboard) without a page reload |
+| Backend running, normal page load | loads | **loads** (leaderboard shown, no new console errors) |
+| `tsc --noEmit` | clean | **clean** |
+| `npm run build` | succeeds | **succeeds** |
+| `npm run lint` | 37 errors, 45 warnings | **37 errors, 45 warnings (unchanged, none new)** |
+
+**Note:** the first "Try again" was refused and the second one worked. The frontend calls `localhost:8000` while the backend listened on `127.0.0.1` only. This is the known issue 15 (production API URL), not part of B3.
+
+**Phase 1 is now PASS.** Verdict: still ready for a demo or staging; for production, the database and Docker checks and B4 remain.
+
+## 12. Real database connected (Neon, 2026-12-12)
+**Setup:** Neon project `Wildfire-Predictor`, branch `production` (`br-fancy-recipe-bi53qxdp`), Postgres 18, Singapore region, free plan. `DATABASE_URL` and a new `JWT_SECRET` were added to `WILDFIRE_WEB/.env` (git-ignored). No code was changed.
+
+| Check | Result |
+|---|---|
+| Backend start | "Database schema initialized", "Connected to NeonDB Postgres" |
+| Tables made by the app | **PASS:** 7 app tables (`users`, `zones`, `zone_hierarchy`, `points_of_interest`, `vegetation_history`, `monitoring_scans`, `alerts_history`) plus PostGIS 3.6.4 |
+| Indexes | **PASS (exist):** 23, including the new `idx_scan_zone_date`, `idx_alerts_date`, and map indexes `idx_zones_geom`, `idx_poi_geom`, `idx_alerts_geom`. `EXPLAIN` not run: the tables are empty, so the result would mean nothing. |
+| Login, correct password | **PASS:** 200 in 710 ms, role `admin` |
+| Login, wrong password | **PASS:** 401 "Invalid email or password" |
+| `/auth/me` with / without token | **PASS:** 200 / 401 |
+| `/auth/refresh`, `/auth/users` (admin) | **PASS:** 200 / 200 |
+| `/gis/map-data`, `/gis/pois`, `/monitoring/history`, `/deforestation/map-data` | **PASS:** 200 (was 503 without a database), 165-175 ms each, all `[]` because nothing is seeded yet |
+
+**Test account:** one admin, `test-admin@wildfire.local`, was created for this test. Its password is only in `.env` (`TEST_ADMIN_PASSWORD`). Deactivate or delete it before real users arrive.
+
+**Still open:** the database is empty. Seeding zones (`backend/services/seed_zones.py`, `seed_vegetation.py`) is needed before the GIS, monitoring and deforestation pages show anything. The page checks with data and `EXPLAIN` come after that.
+
+**Security note (S1):** `backend/services/seed_zones.py` and `seed_vegetation.py` have an **old Neon connection string with its password written in the code** (a different database, `ep-cool-sound-...`). It is in git history, so treat it as leaked: reset that password in Neon or delete that old database, and remove the line from the file.

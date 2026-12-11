@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { m as motion, AnimatePresence } from "framer-motion";
 import { Trophy, BarChart4, Activity, Layers, Settings, Database, Brain, FlaskConical, FileText, Search, Zap, ArrowUpRight, ChevronRight, CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/constants";
+import { ApiError, fetchJson } from "@/lib/fetchJson";
 
 const BENCHMARKS = [
   { model: "XGBoost", accuracy: 0.9014, precision: 0.8595, recall: 0.9607, f1: 0.9073, roc: 0.9611, selected: true },
@@ -34,7 +35,24 @@ export default function ModelMetrics() {
   const [data, setData] = useState<ModelData | null>(null);
   const [tab, setTab] = useState<string>("Champion Model");
 
-  useEffect(() => { fetch(api("/api/v1/model-info")).then((r) => r.json()).then(setData); }, []);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetchJson<ModelData>(api("/api/v1/model-info"))
+      .then((d) => { if (alive) setData(d); })
+      .catch((e: unknown) => { if (alive) setError(e instanceof ApiError ? e.message : "Could not load model information"); });
+    return () => { alive = false; };
+  }, [attempt]);
+
+  if (!data && error) return (
+    <div className="flex h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="text-[15px] font-semibold text-slate-800">Could not load model information</p>
+      <p className="text-[13px] text-slate-500">{error}. Please check that the server is running and try again.</p>
+      <button onClick={() => { setError(null); setAttempt((a) => a + 1); }} className="rounded-lg bg-blue-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-700">Try again</button>
+    </div>
+  );
   if (!data) return <div className="flex h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" /></div>;
 
   const metrics = data.metrics as Record<string, number> | null;
