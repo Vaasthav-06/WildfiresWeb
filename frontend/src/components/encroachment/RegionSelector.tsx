@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { MapPin, Radar } from "lucide-react";
 import type { RegionConfig } from "./encroachmentData";
 

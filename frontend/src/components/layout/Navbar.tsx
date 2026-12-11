@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLang } from "@/components/auth/LanguageProvider";
-import { Languages } from "lucide-react";
+import { Languages, Menu, X } from "lucide-react";
+import { useState } from "react";
 
 export default function Navbar() {
   const path = usePathname();
   const { lang, setLang, t } = useLang();
+  const [open, setOpen] = useState(false);
 
   const links = [
     { href: "/", label: t("nav", "dashboard") },
@@ -22,7 +24,7 @@ export default function Navbar() {
 
   return (
     <nav className="sticky top-0 z-50 border-b border-slate-200 bg-white">
-      <div className="mx-auto flex h-16 max-w-[1400px] items-center px-6">
+      <div className="mx-auto flex h-16 max-w-[1400px] items-center px-4 md:px-6">
         <Link href="/" className="flex flex-col leading-none shrink-0">
           <span className="text-[28px] font-black tracking-tight text-orange-500">
             Wildfires
@@ -32,7 +34,7 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <div className="flex flex-1 items-center justify-center gap-1">
+        <div className="hidden lg:flex flex-1 items-center justify-center gap-1 overflow-x-auto">
           {links.map((l) => (
             <Link
               key={l.href}
@@ -48,7 +50,7 @@ export default function Navbar() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-auto lg:ml-0 flex items-center gap-2">
           <button
             onClick={() => setLang(lang === "en" ? "hi" : "en")}
             className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-orange-50 hover:text-orange-600 transition-colors"
@@ -57,8 +59,30 @@ export default function Navbar() {
             <Languages className="h-4 w-4" />
             {t("lang", "toggle")}
           </button>
+          <button
+            onClick={() => setOpen((o) => !o)}
+            className="lg:hidden rounded-lg p-2 text-slate-600 hover:bg-slate-50"
+            aria-label="Toggle menu"
+            aria-expanded={open}
+          >
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </div>
+      {open && (
+        <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-2 flex flex-col">
+          {links.map((l) => (
+            <Link
+              key={l.href}
+              href={l.href}
+              onClick={() => setOpen(false)}
+              className={`rounded-lg px-3 py-2.5 text-[14px] font-medium ${path === l.href ? "bg-blue-50 text-blue-700" : "text-slate-600"}`}
+            >
+              {l.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </nav>
   );
 }

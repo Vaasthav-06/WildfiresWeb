@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useAppStore } from "@/stores/appStore";
 import { PANEL } from "@/lib/constants";
 import { Layers } from "lucide-react";

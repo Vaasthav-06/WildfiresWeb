@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 
 import { api } from "@/lib/constants";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 const FIRMS_URL = api("/api/v1/firms");
 const GEOJSON_URL = "/india.geojson";
@@ -46,6 +47,7 @@ function fireRadius(conf: string, frp: number) {
 interface Props { map: L.Map | null; visible: boolean }
 
 export default function ActiveFireLayer({ map, visible }: Props) {
+  const qf = useQueryFetch();
   const layerRef = useRef<L.LayerGroup>(L.layerGroup());
   const ringsRef = useRef<Ring[]>([]);
   const [count, setCount] = useState(0);
@@ -62,8 +64,8 @@ export default function ActiveFireLayer({ map, visible }: Props) {
     loaded.current = true;
 
     Promise.all([
-      fetch(FIRMS_URL).then((r) => r.json()),
-      fetch(GEOJSON_URL).then((r) => r.json()),
+      qf(FIRMS_URL),
+      qf(GEOJSON_URL),
     ]).then(([fd, gj]) => {
       ringsRef.current = extractRings(gj as Record<string, unknown>);
       const fires = (fd.detections || []) as Array<{ lat: number; lon: number; brightness: number; frp: number; date: string; confidence: string }>;

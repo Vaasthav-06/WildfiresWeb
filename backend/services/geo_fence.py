@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from shapely.geometry import Point, shape
+from shapely.strtree import STRtree
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,8 @@ FALLBACK_GEOJSON = Path(__file__).resolve().parent.parent.parent / "frontend" / 
 
 _zones: list[dict] = []
 _polygons: dict[str, object] = {}
+_tree: STRtree | None = None  # spatial index over zone polygons
+_tree_zone_index: list[int] = []  # tree geometry position -> index in _zones
 _alerts: list[dict] = []
 _alert_lock = threading.Lock()
 ALERT_TTL_HOURS = 24
@@ -22,7 +25,7 @@ CHECK_INTERVAL_SECONDS = 300
 
 
 def _load_zones():
-    global _zones, _polygons
+    global _zones, _polygons, _tree, _tree_zone_index
     path = GEOJSON_PATH if GEOJSON_PATH.exists() else FALLBACK_GEOJSON
     if not path.exists():
         logger.warning(f"GeoJSON not found at {path}")
@@ -48,6 +51,13 @@ def _load_zones():
         except Exception:
             pass
 
+    geoms, _tree_zone_index = [], []
+    for idx, z in enumerate(_zones):
+        if z["id"] in _polygons:
+            geoms.append(_polygons[z["id"]])
+            _tree_zone_index.append(idx)
+    _tree = STRtree(geoms) if geoms else None
+
     logger.info(f"Loaded {len(_zones)} geo-fence zones")
 
 
@@ -62,10 +72,15 @@ def _point_in_zone(lat: float, lon: float, zone_id: str) -> bool:
 
 
 def _find_containing_zone(lat: float, lon: float) -> dict | None:
-    for zone in _zones:
-        if _point_in_zone(lat, lon, zone["id"]):
-            return zone
-    return None
+    if _tree is None:
+        return None
+    try:
+        hits = _tree.query(Point(lon, lat), predicate="within")  # zones containing the point
+    except Exception:
+        return None
+    if len(hits) == 0:
+        return None
+    return _zones[min(_tree_zone_index[int(h)] for h in hits)]  # first zone in file order, as before
 
 
 def _alert_key(lat: float, lon: float, zone_id: str, window_minutes: int = DEDUP_WINDOW_MINUTES) -> str:
@@ -95,6 +110,8 @@ def _check_and_alert():
 
     new_alerts = []
     now = datetime.now(timezone.utc)
+    with _alert_lock:
+        seen_keys = {a.get("key") for a in _alerts}
 
     for detection in firms_data:
         lat = detection.get("lat")
@@ -111,11 +128,9 @@ def _check_and_alert():
 
         key = _alert_key(lat, lon, zone["id"])
 
-        with _alert_lock:
-            existing = any(a.get("key") == key for a in _alerts)
-
-        if existing:
+        if key in seen_keys:
             continue
+        seen_keys.add(key)
 
         alert = {
             "key": key,

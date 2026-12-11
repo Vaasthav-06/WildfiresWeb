@@ -9,6 +9,7 @@ import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { ZONE_STYLE, REGION_LAYER_FILES, type ZoneType } from "@/lib/gisLayers";
 import { REGIONS } from "@/lib/regions";
 import type { Alert } from "@/hooks/useAlerts";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 type OverlayKey =
   | "boundaries"
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureClick, onMapClick, alerts = [], onAlertClick, flyToAlert }: Props) {
+  const qf = useQueryFetch();
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const initialized = useRef(false);
@@ -156,9 +158,9 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
   }, [flyToAlert]);
 
   function loadBoundaries(map: L.Map) {
-    fetch("/forestReserves.geojson")
-      .then((r) => r.json())
+    qf("/forestReserves.geojson")
       .then((data) => {
+        if (mapRef.current !== map) return;
         const layer = L.geoJSON(data as never, {
           style: () => ({
             color: "#16A34A",
@@ -188,9 +190,9 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
     if (prev && map.hasLayer(prev)) map.removeLayer(prev);
     layerRefs.current.geofence = null;
 
-    fetch("/gis/geo_fence_zones.geojson")
-      .then((r) => r.json())
+    qf("/gis/geo_fence_zones.geojson")
       .then((data) => {
+        if (mapRef.current !== map) return;
         const group = L.layerGroup();
         const filtered = (data.features as any[]).filter(
           (f: any) => f?.properties?.region_id === regionId
@@ -239,9 +241,9 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
     const bGroup = L.layerGroup();
     const lGroup = L.markerClusterGroup({ maxClusterRadius: 50, spiderfyOnMaxZoom: true });
 
-    fetch(`/gis/${regionId}_layers.geojson`)
-      .then((r) => r.json())
+    qf(`/gis/${regionId}_layers.geojson`)
       .then((data) => {
+        if (mapRef.current !== map) return;
         (data.features as any[]).forEach((feature: any) => {
           const type = feature.properties?.layer_type as string;
           const name = feature.properties?.name || "";

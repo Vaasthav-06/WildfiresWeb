@@ -1,11 +1,12 @@
 """Satellite monitoring and change detection API."""
 
 import threading
+import uuid
 import time
 import logging
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
-from backend.services.database import query, execute, execute_returning
+from backend.services.database import query, query_strict, execute, execute_returning, DatabaseUnavailable
 from backend.services.satellite_provider import get_provider, DemoProvider, SatelliteScanResult
 
 logger = logging.getLogger(__name__)
@@ -23,14 +24,17 @@ class ScanRequest(BaseModel):
 
 @router.get("/history")
 def get_scan_history(limit: int = Query(20, ge=1, le=100)):
-    rows = query(
-        """SELECT s.id, s.zone_id, z.name as zone_name, z.type as zone_type,
-                  s.before_year, s.after_year, s.severity, s.change_type, s.confidence,
-                  s.affected_area_ha, s.data_source, s.summary, s.created_at, s.ndvi_change
-           FROM monitoring_scans s JOIN zones z ON s.zone_id = z.id
-           ORDER BY s.created_at DESC LIMIT %s""",
-        (limit,),
-    )
+    try:
+        rows = query_strict(
+            """SELECT s.id, s.zone_id, z.name as zone_name, z.type as zone_type,
+                      s.before_year, s.after_year, s.severity, s.change_type, s.confidence,
+                      s.affected_area_ha, s.data_source, s.summary, s.created_at, s.ndvi_change
+               FROM monitoring_scans s JOIN zones z ON s.zone_id = z.id
+               ORDER BY s.created_at DESC LIMIT %s""",
+            (limit,),
+        )
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
     return [
         {
             "id": r["id"], "zone_id": r["zone_id"], "zone_name": r["zone_name"],
@@ -56,17 +60,50 @@ def run_scan(req: ScanRequest):
     return result.to_dict()
 
 
-@router.post("/scan-all")
+_scan_jobs: dict[str, dict] = {}
+_scan_jobs_lock = threading.Lock()
+_MAX_SCAN_JOBS = 50
+
+
+def _run_scan_all(job_id: str, before_year: int, after_year: int) -> None:
+    try:
+        zones = query("SELECT id, name FROM zones WHERE type = 'reserve' AND geom IS NOT NULL")
+        provider = get_provider()
+        results = []
+        for i, z in enumerate(zones, 1):
+            result = provider.analyze_zone(z["id"], before_year, after_year)
+            if result:
+                _store_scan(result)
+                results.append(result.to_dict())
+            with _scan_jobs_lock:
+                _scan_jobs[job_id]["progress"] = {"done": i, "total": len(zones)}
+        outcome = {"status": "done", "result": {"scanned": len(zones), "results": results, "provider": provider.get_source_name()}}
+    except Exception as e:
+        logger.error(f"scan-all job {job_id} failed: {e}")
+        outcome = {"status": "failed", "error": str(e)}
+    with _scan_jobs_lock:
+        _scan_jobs[job_id].update(outcome)
+
+
+@router.post("/scan-all", status_code=status.HTTP_202_ACCEPTED)
 def scan_all_zones(before_year: int = 2005, after_year: int = 2025):
-    zones = query("SELECT id, name FROM zones WHERE type = 'reserve' AND geom IS NOT NULL")
-    provider = get_provider()
-    results = []
-    for z in zones:
-        result = provider.analyze_zone(z["id"], before_year, after_year)
-        if result:
-            _store_scan(result)
-            results.append(result.to_dict())
-    return {"scanned": len(zones), "results": results, "provider": provider.get_source_name()}
+    """Start a scan of all reserves in the background; poll GET /scan-all/{job_id}."""
+    job_id = uuid.uuid4().hex
+    with _scan_jobs_lock:
+        if len(_scan_jobs) >= _MAX_SCAN_JOBS:
+            _scan_jobs.pop(next(iter(_scan_jobs)))
+        _scan_jobs[job_id] = {"job_id": job_id, "status": "running", "progress": {"done": 0, "total": None}}
+    threading.Thread(target=_run_scan_all, args=(job_id, before_year, after_year), daemon=True).start()
+    return {"job_id": job_id, "status": "running", "status_url": f"/api/v1/monitoring/scan-all/{job_id}"}
+
+
+@router.get("/scan-all/{job_id}")
+def scan_all_status(job_id: str):
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown scan job")
+        return dict(job)
 
 
 @router.get("/scheduler")

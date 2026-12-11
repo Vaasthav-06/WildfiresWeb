@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import {
   Eye,
   EyeOff,
@@ -22,6 +22,7 @@ import type { ChangeFeature } from "@/components/encroachment/EncroachmentMap";
 import LayerSwitcher, { type LayerKey } from "@/components/encroachment/LayerSwitcher";
 import YearSelector from "@/components/encroachment/YearSelector";
 import { api } from "@/lib/constants";
+import { LazyMotion, domMax } from "framer-motion";
 
 // Leaflet must be loaded client-side only
 const EncroachmentMapInner = dynamic(
@@ -165,6 +166,7 @@ export default function EncroachmentPage() {
     : "Imagery required";
 
   return (
+    <LazyMotion features={domMax} strict>
     <div className="relative h-[calc(100vh-64px)] w-full overflow-hidden bg-slate-900">
 
       {/* ── Map ─────────────────────────────────────────────────────────── */}
@@ -321,5 +323,6 @@ export default function EncroachmentPage() {
         isKukrail={isKukrail}
       />
     </div>
+    </LazyMotion>
   );
 }

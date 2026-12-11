@@ -1,0 +1,36 @@
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/** fetch + JSON with a timeout; throws ApiError on non-2xx, timeout or network failure. */
+export async function fetchJson<T = unknown>(
+  url: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
+  const { timeoutMs = 15000, ...rest } = init;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...rest, signal: rest.signal ?? ctrl.signal });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {}
+      throw new ApiError(detail || `Request failed (${res.status})`, res.status);
+    }
+    return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("Request timed out", 408);
+    throw new ApiError("Cannot reach the server", 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}

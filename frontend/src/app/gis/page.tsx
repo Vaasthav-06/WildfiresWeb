@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { api } from "@/lib/constants";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import { X, Layers, MapPin, Trees, Mountain, Calendar, ChevronRight, Satellite, Eye, Flame } from "lucide-react";
 
 const GISZoneMap = dynamic(() => import("@/components/map/GISZoneMap"), {
@@ -138,7 +138,7 @@ export default function GISPortalPage() {
           <motion.div
             initial={{ x: 400 }} animate={{ x: 0 }} exit={{ x: 400 }}
             transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="absolute top-0 right-0 z-20 h-full w-[400px] overflow-y-auto bg-white shadow-2xl border-l border-slate-200/80"
+            className="absolute top-0 right-0 z-20 h-full w-full max-w-[400px] overflow-y-auto bg-white shadow-2xl border-l border-slate-200/80"
           >
             <div className="sticky top-0 bg-white/95 backdrop-blur-xl z-10 border-b border-slate-100 px-5 py-4 flex items-center justify-between">
               <div className="flex-1 min-w-0">

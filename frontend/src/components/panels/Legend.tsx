@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { RISK_TIERS, RISK_COLORS } from "@/lib/constants";
 import { PANEL } from "@/lib/constants";
 
@@ -10,7 +10,7 @@ export default function Legend() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.4, duration: 0.3 }}
-      className="absolute bottom-24 right-4 z-30 w-48"
+      className="absolute bottom-24 right-4 z-30 w-48 hidden md:block"
     >
       <div className={`${PANEL} p-4`}>
         <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useAppStore } from "@/stores/appStore";
 import { Flame } from "lucide-react";
 

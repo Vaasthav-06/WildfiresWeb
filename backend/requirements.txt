@@ -18,3 +18,5 @@ rasterio>=1.3
 # Optional GPU acceleration (NVIDIA GPU required):
 #   cuml-cu12  — GPU Random Forest (RAPIDS)
 #   cupy-cuda12x — GPU array ops
+pyarrow>=15
+loguru>=0.7

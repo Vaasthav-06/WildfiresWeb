@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import { MessageCircle, Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { api } from "@/lib/constants";

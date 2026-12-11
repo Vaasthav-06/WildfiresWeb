@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { ArrowUp, ArrowDown, Minus } from "lucide-react";
 import type { RegionAnalysisResponse } from "@/lib/regionTypes";
 

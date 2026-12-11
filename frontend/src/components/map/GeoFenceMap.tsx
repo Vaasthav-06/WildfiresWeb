@@ -5,12 +5,14 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useAlerts } from "@/hooks/useAlerts";
 import type { Alert } from "@/hooks/useAlerts";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface Props {
   selectedAlert: Alert | null;
 }
 
 export default function GeoFenceMap({ selectedAlert }: Props) {
+  const qf = useQueryFetch();
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const gridGroup = useRef<L.LayerGroup>(L.layerGroup());
@@ -46,8 +48,7 @@ export default function GeoFenceMap({ selectedAlert }: Props) {
     markersLayer.current.addTo(map);
     gridGroup.current.addTo(map);
 
-    fetch("/forestReserves.geojson")
-      .then((r) => r.json())
+    qf("/forestReserves.geojson")
       .then((data) => {
         if (!mapRef.current) return;
         const features = (data as { features: Array<{ properties?: Record<string, string>; geometry?: { coordinates?: number[][][] } }> }).features || [];

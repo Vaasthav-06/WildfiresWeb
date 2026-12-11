@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { RegionConfig } from "./encroachmentData";
 import type { LayerKey } from "./LayerSwitcher";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 /** GeoJSON feature returned by the /analysis endpoint */
 export interface ChangeFeature {
@@ -102,6 +103,7 @@ export default function EncroachmentMap({
   beforeYear,
   afterYear,
 }: Props) {
+  const qf = useQueryFetch();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef        = useRef<L.Map | null>(null);
   const baseLayerRef  = useRef<L.TileLayer | null>(null);
@@ -173,6 +175,7 @@ export default function EncroachmentMap({
     const boundaryUrl = `/gis/boundaries/${region.id}_boundary.geojson`;
 
     const renderBoundary = (features: unknown[]) => {
+      if (mapRef.current !== map) return;
       if (!features || features.length === 0) return;
       setBoundaryFeatures(features as GeoJSON.Feature[]);
       const layer = L.geoJSON(features as GeoJSON.Feature[], {
@@ -190,8 +193,7 @@ export default function EncroachmentMap({
     };
 
     // Try per-region boundary file
-    fetch(boundaryUrl)
-      .then((r) => r.json())
+    qf(boundaryUrl)
       .then((data) => {
         const features = data.features as unknown[];
         if (features?.length > 0) {
@@ -202,8 +204,7 @@ export default function EncroachmentMap({
       })
       .catch(() => {
         // Fallback: filter from shared forestReserves.geojson
-        fetch("/forestReserves.geojson")
-          .then((r) => r.json())
+        qf("/forestReserves.geojson")
           .then((data) => {
             const filtered = (data.features as unknown[]).filter(
               (f: unknown) => (f as { properties?: { id?: string } })?.properties?.id === region.id

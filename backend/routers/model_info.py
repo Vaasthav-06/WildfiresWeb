@@ -38,7 +38,7 @@ def model_info():
         {"stage": "Risk Mapping", "desc": "Probability mapped to risk tiers (Low/Moderate/High/Very High/Extreme)"},
     ]
 
-    model_files = list(ENGINE_DIR.glob("*.pkl")) + list(ENGINE_DIR.glob("models/*.pkl"))
+    model_files = list(ENGINE_DIR.glob("*.pkl")) + list(ENGINE_DIR.glob("models/*.pkl")) + list(ENGINE_DIR.glob("models/v2/*.pkl"))
     has_model = len(model_files) > 0
 
     # Metrics

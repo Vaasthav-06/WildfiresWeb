@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { api } from "@/lib/constants";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import {
   Users, Map, Shield, Database, Plus, Trash2, RefreshCw,
   LogOut, UserPlus, CheckCircle2, XCircle, Activity,

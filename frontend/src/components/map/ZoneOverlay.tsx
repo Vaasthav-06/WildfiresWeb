@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { api } from "@/lib/constants";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 const ZONE_COLORS: Record<string, string> = {
   reserve: "#2563EB",
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function ZoneOverlay({ map, visible, token }: Props) {
+  const qf = useQueryFetch();
   const layerRef = useRef<L.GeoJSON | null>(null);
   const loaded = useRef(false);
 
@@ -27,17 +29,15 @@ export default function ZoneOverlay({ map, visible, token }: Props) {
     if (!map || loaded.current || !token) return;
     loaded.current = true;
 
-    fetch(api("/api/v1/admin/zones"), { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : []))
+    qf(api("/api/v1/admin/zones"), { headers: { Authorization: `Bearer ${token}` } })
+      .catch(() => [])
       .then(async (zones: Array<{ id: number; name: string; type: string }>) => {
         const features: Array<object> = [];
         for (const z of zones) {
           try {
-            const r = await fetch(api(`/api/v1/admin/zones/${z.id}/geojson`), {
+            const geom = await qf(api(`/api/v1/admin/zones/${z.id}/geojson`), {
               headers: { Authorization: `Bearer ${token}` },
             });
-            if (!r.ok) continue;
-            const geom = await r.json();
             features.push({
               type: "Feature",
               properties: { id: z.id, name: z.name, type: z.type },

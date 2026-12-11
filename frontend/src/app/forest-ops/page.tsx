@@ -1,8 +1,9 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { useState, useCallback, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import {
   Layers, Trees, Droplets, Building2, MapPin, Shield, Info,
   BarChart3, AlertTriangle, Globe2, Navigation2, Flame, Clock,
@@ -105,7 +106,9 @@ function TabBtn({ active, onClick, icon: Icon, label, badge }: {
 export default function ForestOpsPage() {
   const [activeRegion, setActiveRegion] = useState("corbett");
   const [activeTab, setActiveTab] = useState<SidebarTab>("layers");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const isMobile = useIsMobile();
+  const [sidebarPref, setSidebarOpen] = useState<boolean | null>(null);
+  const sidebarOpen = sidebarPref ?? !isMobile; // closed by default on phones
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [visibleLayers, setVisibleLayers] = useState<Record<OverlayKey, boolean>>({
     boundaries: true, geofence: true, water: true, buildings: true, locations: true, alerts: true,
@@ -170,12 +173,12 @@ export default function ForestOpsPage() {
         {sidebarOpen && (
           <motion.aside
             initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 360, opacity: 1 }}
+            animate={{ width: isMobile ? 300 : 360, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: "easeInOut" }}
-            className="shrink-0 h-full overflow-hidden border-r border-slate-800 bg-[#0C1220] flex flex-col"
+            className="shrink-0 h-full overflow-hidden border-r border-slate-800 bg-[#0C1220] flex flex-col max-md:absolute max-md:left-0 max-md:top-0 max-md:z-[600]"
           >
-            <div className="flex flex-col h-full w-[360px]">
+            <div className="flex flex-col h-full w-[300px] md:w-[360px]">
               {/* Header */}
               <div className="px-5 pt-5 pb-4 border-b border-slate-800/80">
                 <div className="flex items-center gap-2.5 mb-1">
@@ -452,8 +455,8 @@ export default function ForestOpsPage() {
         />
 
         {/* Sidebar toggle */}
-        <button onClick={() => setSidebarOpen((p) => !p)}
-          className="absolute top-4 left-4 z-[500] rounded-lg bg-slate-900/90 backdrop-blur-md p-2 shadow-lg ring-1 ring-white/10 text-slate-400 hover:text-white transition-colors"
+        <button onClick={() => setSidebarOpen(!sidebarOpen)}
+          className={`absolute top-4 z-[700] ${isMobile && sidebarOpen ? "left-[308px]" : "left-4"} rounded-lg bg-slate-900/90 backdrop-blur-md p-2 shadow-lg ring-1 ring-white/10 text-slate-400 hover:text-white transition-colors`}
           title={sidebarOpen ? "Collapse sidebar" : "Open sidebar"}>
           {sidebarOpen ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
@@ -539,7 +542,7 @@ export default function ForestOpsPage() {
         <AnimatePresence>
           {rightPanelOpen && (
             <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.2 }}
-              className="absolute top-14 right-4 z-[500] w-[240px] space-y-2.5">
+              className="absolute top-14 right-4 z-[500] w-[180px] md:w-[240px] space-y-2.5">
               <div className="rounded-xl bg-slate-900/90 backdrop-blur-md p-4 ring-1 ring-white/10 shadow-xl">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-2.5">Region Overview</p>
                 <div className="space-y-2">

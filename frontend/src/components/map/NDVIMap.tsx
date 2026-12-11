@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/constants";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface Props {
   year: number;
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function NDVIMap({ year, zoneId, side, onYearChange }: Props) {
+  const qf = useQueryFetch();
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const ndviRef = useRef<L.TileLayer | null>(null);
@@ -55,10 +57,10 @@ export default function NDVIMap({ year, zoneId, side, onYearChange }: Props) {
     if (!mapRef.current || !zoneId) return;
     if (geoRef.current) mapRef.current.removeLayer(geoRef.current);
     const token = localStorage.getItem("wf_token") || "";
-    fetch(api(`/api/v1/admin/zones/${zoneId}/geojson`), {
+    qf(api(`/api/v1/admin/zones/${zoneId}/geojson`), {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
       .then((geom) => {
         if (!geom || !mapRef.current) return;
         geoRef.current = L.geoJSON(geom as never, {

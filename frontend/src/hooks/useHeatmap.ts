@@ -16,6 +16,8 @@ export function useHeatmap() {
     queryKey: ["heatmap"],
     queryFn: fetchHeatmap,
     staleTime: 120_000,
-    refetchInterval: 300_000,
+    // While the backend is still building its first heatmap, check again soon instead of in 5 minutes.
+    refetchInterval: (query) => (query.state.data?.source === "pending" ? 20_000 : 300_000),
+    refetchIntervalInBackground: false,
   });
 }

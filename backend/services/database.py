@@ -156,6 +156,8 @@ def init_schema():
             """)
             cur.execute("CREATE INDEX IF NOT EXISTS idx_scan_zone ON monitoring_scans(zone_id);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_scan_date ON monitoring_scans(created_at);")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_scan_zone_date ON monitoring_scans(zone_id, created_at DESC);")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_zones_type ON zones(type);")
 
             conn.commit()
             logger.info("Database schema initialized")
@@ -180,6 +182,28 @@ def query(sql: str, params: tuple = None) -> list[dict]:
     except Exception as e:
         logger.error(f"Query failed: {e}")
         return []
+    finally:
+        pool.putconn(conn)
+
+
+class DatabaseUnavailable(Exception):
+    """Raised by query_strict when the database is missing or a query fails."""
+
+
+def query_strict(sql: str, params: tuple = None) -> list[dict]:
+    """Like query(), but raises DatabaseUnavailable instead of returning [] on failure."""
+    pool = get_pool()
+    if pool is None:
+        raise DatabaseUnavailable("Database not configured or unreachable")
+    conn = pool.getconn()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, params)
+            return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Query failed: {e}")
+        raise DatabaseUnavailable(str(e)) from e
     finally:
         pool.putconn(conn)
 

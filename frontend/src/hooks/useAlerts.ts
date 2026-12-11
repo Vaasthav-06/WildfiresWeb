@@ -47,6 +47,7 @@ export function useAlerts() {
     queryKey: ["alerts"],
     queryFn: fetchAlerts,
     refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
     staleTime: 30_000,
     retry: 1,
   });
@@ -57,6 +58,7 @@ export function useAlertSummary() {
     queryKey: ["alerts-summary"],
     queryFn: fetchSummary,
     refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
     staleTime: 60_000,
     retry: 1,
   });

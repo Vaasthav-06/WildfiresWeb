@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import { Trophy, BarChart4, Activity, Layers, Settings, Database, Brain, FlaskConical, FileText, Search, Zap, ArrowUpRight, ChevronRight, CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/constants";
 

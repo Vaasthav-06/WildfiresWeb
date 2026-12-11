@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useAppStore } from "@/stores/appStore";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface Props {
   regionId: string;
@@ -23,6 +24,7 @@ const LAYER_LABELS: Record<LayerKey, string> = {
 };
 
 export default function RegionMap({ regionId, center, bounds }: Props) {
+  const qf = useQueryFetch();
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const rectRef = useRef<L.Rectangle | null>(null);
@@ -127,8 +129,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
 
     console.log(`[RegionMap] Loading boundary for region: ${regionId}`);
 
-    fetch("/forestReserves.geojson")
-      .then((r) => r.json())
+    qf("/forestReserves.geojson")
       .then((data) => {
         const filtered = (data.features as any[]).filter(
           (f: any) => f?.properties?.id === regionId
@@ -153,8 +154,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
       geofenceLayer.current = null;
     }
 
-    fetch("/gis/geo_fence_zones.geojson")
-      .then((r) => r.json())
+    qf("/gis/geo_fence_zones.geojson")
       .then((data) => {
         const group = L.layerGroup();
 
@@ -214,8 +214,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
     const bGroup = L.layerGroup();
     const lGroup = L.layerGroup();
 
-    fetch(`/gis/${regionId}_layers.geojson`)
-      .then((r) => r.json())
+    qf(`/gis/${regionId}_layers.geojson`)
       .then((data) => {
         console.log(`[RegionMap] Loaded ${regionId}_layers.geojson: ${data.features?.length || 0} features`);
 

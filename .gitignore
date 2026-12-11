@@ -5,11 +5,15 @@ __pycache__/
 node_modules/
 .next/
 out/
-models/
+models/*
 !models/wildfire_ensemble.pkl
+!models/v2/
+models/v2/*
+!models/v2/xgboost_v2.pkl
 outputs/
 *.pkl
 !models/wildfire_ensemble.pkl
+!models/v2/xgboost_v2.pkl
 .DS_Store
 venv/
 *.tif

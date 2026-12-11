@@ -17,6 +17,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,6 +31,17 @@ async def lifespan(app: FastAPI):
 
     get_pool()
 
+    def _warm():  # load model/land polygon off the request path; failures are fine (fallbacks exist)
+        try:
+            from wildfire_engine.inference.predictor import predictor, _is_on_land
+            _is_on_land(20.0, 78.0)
+            predictor._ensure_loaded()
+        except Exception as e:
+            logger.info(f"Model warm-up skipped: {e}")
+
+    import threading
+    threading.Thread(target=_warm, daemon=True).start()
+
     start_heatmap_worker()
     if os.environ.get("FIRMS_API_KEY"):
         start_firms_worker()
@@ -42,6 +54,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Wildfires India API", version="1.0.0", lifespan=lifespan)
 
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in ALLOWED_ORIGINS],

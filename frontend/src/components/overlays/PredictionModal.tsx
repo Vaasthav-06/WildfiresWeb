@@ -5,7 +5,7 @@ import { useAppStore } from "@/stores/appStore";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import { usePrediction } from "@/hooks/usePrediction";
 import { PANEL, RISK_COLORS } from "@/lib/constants";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import { X, Thermometer, Droplets, Wind, MapPin, Activity, Waves } from "lucide-react";
 
 function riskTier(risk: number): keyof typeof RISK_COLORS {
@@ -38,7 +38,7 @@ export default function PredictionModal() {
   const selectedPoint = useAppStore((s) => s.selectedPoint);
   const predictionMode = useAppStore((s) => s.predictionMode);
   const { data: heatmap } = useHeatmap();
-  const { data: weather } = usePrediction(selectedPoint?.lat ?? null, selectedPoint?.lon ?? null);
+  const { data: weather, isError: predictionFailed } = usePrediction(selectedPoint?.lat ?? null, selectedPoint?.lon ?? null);
   const open = predictionMode && selectedPoint !== null;
 
   const closeModal = () => {
@@ -54,7 +54,9 @@ export default function PredictionModal() {
 
   const nearest = result?.point;
   const isSea = result?.isSea ?? false;
-  const risk = nearest?.risk ?? 0;
+  // Risk comes from the model's prediction for this exact point (/predict), not the nearest heatmap cell.
+  const modelRisk: number | null = typeof weather?.wildfire_risk === "number" ? weather.wildfire_risk : null;
+  const risk = modelRisk ?? 0;
   const tier = riskTier(risk);
 
   return (
@@ -81,7 +83,11 @@ export default function PredictionModal() {
 
             <p className="mb-4 text-[11px] font-bold uppercase tracking-widest text-slate-400">Point Analysis</p>
 
-            {!nearest && !isSea ? (
+            {predictionFailed && !isSea ? (
+              <div role="alert" className="rounded-lg bg-red-50 px-3 py-3 text-[12px] text-red-700">
+                Could not get a prediction for this point. Check that the server is running and try again.
+              </div>
+            ) : (!nearest || modelRisk === null) && !isSea && !weather?.water_body ? (
               <div className="flex justify-center py-8">
                 <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
               </div>
@@ -113,6 +119,9 @@ export default function PredictionModal() {
                   </p>
                 </div>
 
+                {weather?.weather_degraded && (
+                  <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">Live weather is unavailable; values shown are estimates.</div>
+                )}
                 {weather && (
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg bg-slate-50 p-3 text-center">
@@ -132,7 +141,7 @@ export default function PredictionModal() {
               </div>
             ) : null}
 
-            {nearest && !isSea && (
+            {nearest && !isSea && modelRisk !== null && !weather?.water_body && (
               <div className="space-y-4">
                 <div className="flex items-center gap-2 text-[13px] text-slate-500">
                   <MapPin className="h-3.5 w-3.5" />
@@ -141,6 +150,9 @@ export default function PredictionModal() {
                   </span>
                 </div>
 
+                {weather?.weather_degraded && (
+                  <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">Live weather is unavailable; values shown are estimates.</div>
+                )}
                 {weather && (
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg bg-slate-50 p-3 text-center">
@@ -180,9 +192,10 @@ export default function PredictionModal() {
                 </div>
 
                 <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
-                  <Activity className="h-3.5 w-3.5 text-blue-600" />
+                  <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                   <span className="text-[12px] text-blue-700">
-                    <strong>{riskLabel(risk)}</strong> — matches heatmap overlay
+                    Model prediction for this point.
+                    {nearest && <> Nearest heatmap cell: {nearest.risk.toFixed(1)}%.</>}
                   </span>
                 </div>
               </div>

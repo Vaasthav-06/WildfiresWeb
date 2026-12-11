@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { api } from "@/lib/constants";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import { X, TrendingDown, TrendingUp, Minus, Trees, Square, Activity, Crosshair, Calendar, Target, FileDown } from "lucide-react";
 import { useLang } from "@/components/auth/LanguageProvider";
 
@@ -148,7 +148,7 @@ export default function DeforestationPage() {
       {/* Detail Panel */}
       <AnimatePresence>
         {selected && (
-          <motion.div initial={{ x: 520 }} animate={{ x: 0 }} exit={{ x: 520 }} transition={{ type: "spring", stiffness: 280, damping: 28 }} className="absolute top-0 right-0 z-20 h-full w-[520px] overflow-y-auto bg-white shadow-2xl border-l border-slate-200/80">
+          <motion.div initial={{ x: 520 }} animate={{ x: 0 }} exit={{ x: 520 }} transition={{ type: "spring", stiffness: 280, damping: 28 }} className="absolute top-0 right-0 z-20 h-full w-full max-w-[520px] overflow-y-auto bg-white shadow-2xl border-l border-slate-200/80">
             <div className="sticky top-0 bg-white/95 backdrop-blur-xl z-10 border-b border-slate-100 px-6 py-4 flex items-center justify-between">
               <div className="flex-1 min-w-0">
                 <h2 className="text-[18px] font-bold text-slate-900 tracking-tight truncate">{selected.name}</h2>
@@ -178,7 +178,7 @@ export default function DeforestationPage() {
                   {detail.area_sq_deg && <span className="text-[12px] text-slate-400 font-medium tabular-nums">{detail.area_sq_deg.toFixed(2)}deg2</span>}
                 </div>
 
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { label: `NDVI ${detail.summary.first_year}`, value: detail.summary.first_ndvi.toFixed(4), color: "text-slate-700" },
                     { label: `NDVI ${detail.summary.last_year}`, value: detail.summary.last_ndvi.toFixed(4), color: "text-slate-700" },

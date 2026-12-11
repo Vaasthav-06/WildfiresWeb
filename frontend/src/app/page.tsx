@@ -6,8 +6,9 @@ import TopBar from "@/components/layout/TopBar";
 import Legend from "@/components/panels/Legend";
 import LayerControls from "@/components/panels/LayerControls";
 import ForestFilter from "@/components/panels/ForestFilter";
-import PredictionModal from "@/components/overlays/PredictionModal";
+const PredictionModal = dynamic(() => import("@/components/overlays/PredictionModal"), { ssr: false });
 import TopRisksPanel from "@/components/panels/TopRisksPanel";
+import HeatmapNotice from "@/components/overlays/HeatmapNotice";
 import { api } from "@/lib/constants";
 import { FileDown } from "lucide-react";
 import { useLang } from "@/components/auth/LanguageProvider";
@@ -30,6 +31,7 @@ export default function Home() {
     <main className="relative h-[calc(100vh-64px)] w-full overflow-hidden">
       <MapView />
       <TopBar />
+      <HeatmapNotice />
       <ForestFilter active={activeReserve} onChange={(r) => setActiveReserve(r.id)} />
       <TopRisksPanel />
       <LayerControls />

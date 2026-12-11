@@ -2,10 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface Props { map: L.Map | null; reserve: string }
 
 export default function RegionOverlay({ map, reserve }: Props) {
+  const qf = useQueryFetch();
   const geoLayer = useRef<L.GeoJSON | null>(null);
   const loaded = useRef(false);
 
@@ -13,8 +15,7 @@ export default function RegionOverlay({ map, reserve }: Props) {
     if (!map || loaded.current) return;
     loaded.current = true;
 
-    fetch("/forestReserves.geojson")
-      .then((r) => r.json())
+    qf("/forestReserves.geojson")
       .then((data) => {
         const layer = L.geoJSON(data as never, {
           style: () => ({

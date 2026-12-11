@@ -9,6 +9,7 @@ import { api } from "@/lib/constants";
 import ActiveFireLayer from "@/components/map/ActiveFireLayer";
 import RegionOverlay from "@/components/map/RegionOverlay";
 import AlertMarkerLayer from "@/components/map/AlertMarkerLayer";
+import { useHeatmap } from "@/hooks/useHeatmap";
 
 const IMG_URL = api("/api/v1/heatmap-image.png");
 const IMG_BOUNDS: L.LatLngBoundsExpression = [[3.0, 64.0], [39.0, 100.0]];
@@ -39,6 +40,7 @@ export default function MapView() {
   const setSelectedPoint = useAppStore((s) => s.setSelectedPoint);
   const flyTo = useAppStore((s) => s.flyTo);
   const setFlyTo = useAppStore((s) => s.setFlyTo);
+  const heatmapVersion: string | undefined = useHeatmap().data?.generated_at;
 
   useEffect(() => {
     if (!container.current || mapRef.current) return;
@@ -70,7 +72,7 @@ export default function MapView() {
     });
 
     preloadImage(IMG_URL).then((ok) => {
-      if (!mapRef.current) return;
+      if (mapRef.current !== map) return;
       const overlay = L.imageOverlay(IMG_URL, IMG_BOUNDS, { opacity: 0.5, zIndex: 400 });
       overlay.on("load", () => {
         overlayRef.current = overlay;
@@ -92,6 +94,16 @@ export default function MapView() {
   useEffect(() => {
     if (overlayRef.current) overlayRef.current.setOpacity(heatmapVisible ? 0.5 : 0);
   }, [heatmapVisible]);
+
+  // Reload the overlay image when the backend builds a new heatmap (the image URL itself never changes).
+  const shownVersion = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!heatmapVersion) return;
+    if (shownVersion.current === undefined) { shownVersion.current = heatmapVersion; return; }
+    if (shownVersion.current === heatmapVersion || !overlayRef.current) return;
+    shownVersion.current = heatmapVersion;
+    overlayRef.current.setUrl(`${IMG_URL}?v=${encodeURIComponent(heatmapVersion)}`);
+  }, [heatmapVersion, ready]);
 
   useEffect(() => {
     if (!mapRef.current || forestRange === "all") return;

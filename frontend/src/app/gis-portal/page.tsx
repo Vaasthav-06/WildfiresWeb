@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion, AnimatePresence } from "framer-motion";
 import {
   Layers, Trees, Building2, MapPin,
   Shield, ChevronRight, Info, BarChart3, AlertTriangle,
-  Globe2, Navigation2
+  Globe2, Navigation2, PanelLeft
 } from "lucide-react";
 import { REGIONS } from "@/lib/regions";
 import { ZONE_STYLE } from "@/lib/gisLayers";
@@ -89,6 +90,9 @@ export default function GISPortalPage() {
   });
   const [selectedFeature, setSelectedFeature] = useState<Record<string, string> | null>(null);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const isMobile = useIsMobile();
+  const [sidebarPref, setSidebarOpen] = useState<boolean | null>(null);
+  const sidebarOpen = sidebarPref ?? !isMobile; // closed by default on phones
   const { data: alerts = [] } = useAlerts();
   const { data: alertSummary = [] } = useAlertSummary();
 
@@ -116,7 +120,7 @@ export default function GISPortalPage() {
   return (
     <div className="flex h-[calc(100vh-64px)] overflow-hidden bg-white">
       {/* ─── LEFT SIDEBAR ─── */}
-      <aside className="w-[340px] shrink-0 overflow-y-auto bg-[#F8FAFC] border-r border-slate-200 flex flex-col">
+      <aside className={`${sidebarOpen ? "" : "hidden"} w-[300px] md:w-[340px] max-md:absolute max-md:left-0 max-md:top-16 max-md:bottom-0 max-md:z-[600] shrink-0 overflow-y-auto bg-[#F8FAFC] border-r border-slate-200 flex flex-col`}>
         {/* Header */}
         <div className="p-5 border-b border-slate-200">
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -267,6 +271,13 @@ export default function GISPortalPage() {
 
       {/* ─── MAIN MAP ─── */}
       <main className="flex-1 relative overflow-hidden">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          aria-label="Toggle sidebar"
+          className="md:hidden absolute top-3 left-3 z-[700] rounded-lg bg-white p-2 shadow ring-1 ring-slate-200 text-slate-600"
+        >
+          <PanelLeft className="h-4 w-4" />
+        </button>
         <GISPortalMap
           activeRegion={activeRegion}
           visibleLayers={visibleLayers}
@@ -373,7 +384,7 @@ export default function GISPortalPage() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 20 }}
               transition={{ duration: 0.2 }}
-              className="absolute top-14 right-4 z-[500] w-[260px] space-y-3"
+              className="absolute top-14 right-4 z-[500] w-[180px] md:w-[260px] space-y-3"
             >
               {/* Region overview */}
               <div className="rounded-xl bg-white/95 backdrop-blur-md p-4 ring-1 ring-slate-200/80 shadow-xl">

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "@/lib/constants";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface ZoneFeature {
   id: number; name: string; type: string; state?: string; area_ha?: number;
@@ -39,6 +40,7 @@ const POI_LABELS: Record<string, string> = {
 };
 
 export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, satelliteVisible, satelliteOpacity, showNDVI }: Props) {
+  const qf = useQueryFetch();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<Map<number, L.GeoJSON>>(new Map());
@@ -65,8 +67,8 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
     poiMarkersRef.current.addTo(map);
     mapRef.current = map;
 
-    fetch(api("/api/v1/gis/map-data"))
-      .then((r) => (r.ok ? r.json() : []))
+    qf<ZoneFeature[]>(api("/api/v1/gis/map-data"))
+      .catch(() => [] as ZoneFeature[])
       .then((zones: ZoneFeature[]) => {
         onZonesLoaded(zones);
         const m = new Map<number, L.GeoJSON>();
@@ -101,8 +103,8 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
         }
       });
 
-    fetch(api("/api/v1/gis/pois"))
-      .then((r) => (r.ok ? r.json() : []))
+    qf<POI[]>(api("/api/v1/gis/pois"))
+      .catch(() => [] as POI[])
       .then((data: POI[]) => {
         setPois(data);
         data.forEach((p) => {

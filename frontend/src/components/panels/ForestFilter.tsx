@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { Trees, MapPin } from "lucide-react";
 import { PANEL } from "@/lib/constants";
 
@@ -34,7 +34,7 @@ export default function ForestFilter({ active, onChange }: Props) {
       transition={{ delay: 0.2, duration: 0.3 }}
       className="absolute left-4 top-24 z-30"
     >
-      <div className={`${PANEL} w-64 p-4`}>
+      <div className={`${PANEL} w-44 sm:w-64 p-3 sm:p-4 max-h-[45vh] overflow-y-auto`}>
         <div className="mb-3 flex items-center gap-2">
           <Trees className="h-3.5 w-3.5 text-emerald-600" />
           <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">

@@ -3,7 +3,8 @@
 import { useEffect, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { api } from "@/lib/constants";
-import { motion, AnimatePresence } from "framer-motion";
+import { fetchJson } from "@/lib/fetchJson";
+import { m as motion, AnimatePresence } from "framer-motion";
 import {
   Satellite, Activity, Calendar, TrendingDown, TrendingUp, Minus,
   AlertTriangle, CheckCircle2, Database, Zap, Clock, Shield,
@@ -45,11 +46,13 @@ export default function MonitoringPage() {
   const [beforeYear, setBeforeYear] = useState(2005);
   const [afterYear, setAfterYear] = useState(2025);
   const [tab, setTab] = useState<"scan" | "history">("scan");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(api("/api/v1/gis/map-data")).then((r) => r.json()).then((z: ZoneItem[]) => { setZones(z.filter((x: ZoneItem) => x.type === "reserve")); if (z.length > 0) setZoneId(z[0].id); });
-    fetch(api("/api/v1/monitoring/provider")).then((r) => r.json()).then(setProvider);
-    fetch(api("/api/v1/monitoring/history?limit=10")).then((r) => r.json()).then(setHistory);
+    const onErr = (e: Error) => setLoadError(e.message);
+    fetchJson<ZoneItem[]>(api("/api/v1/gis/map-data")).then((z) => { setZones(z.filter((x) => x.type === "reserve")); if (z.length > 0) setZoneId(z[0].id); }).catch(onErr);
+    fetchJson<ProviderInfo>(api("/api/v1/monitoring/provider")).then(setProvider).catch(onErr);
+    fetchJson<ScanHistory[]>(api("/api/v1/monitoring/history?limit=10")).then(setHistory).catch(onErr);
   }, []);
 
   const runScan = useCallback(async () => {
@@ -66,6 +69,11 @@ export default function MonitoringPage() {
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC]">
+      {loadError && (
+        <div role="alert" className="border-b border-red-200 bg-red-50 px-6 py-2 text-[13px] text-red-700">
+          Could not load some data: {loadError}
+        </div>
+      )}
       {/* Header */}
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-6 py-4 flex items-center justify-between">
@@ -87,8 +95,8 @@ export default function MonitoringPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-6xl px-6 py-6">
-        <div className="grid grid-cols-3 gap-6">
+      <div className="mx-auto max-w-6xl px-4 md:px-6 py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Sidebar */}
           <div className="space-y-4">
             {/* Zone selector */}
@@ -162,7 +170,7 @@ export default function MonitoringPage() {
                 </div>
 
                 {/* KPI cards */}
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {[
                     { label: `NDVI ${scan.before_year}`, value: scan.before_ndvi.toFixed(4), cls: "text-slate-700" },
                     { label: `NDVI ${scan.after_year}`, value: scan.after_ndvi.toFixed(4), cls: "text-slate-700" },

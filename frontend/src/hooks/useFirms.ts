@@ -15,5 +15,6 @@ export function useFirms() {
     queryFn: fetchFirms,
     staleTime: 300_000,
     refetchInterval: 600_000,
+    refetchIntervalInBackground: false,
   });
 }

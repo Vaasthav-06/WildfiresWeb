@@ -2,7 +2,7 @@
 
 import json
 from fastapi import APIRouter, HTTPException, status
-from backend.services.database import query
+from backend.services.database import query, query_strict, DatabaseUnavailable
 
 router = APIRouter(prefix="/api/v1/gis", tags=["gis"])
 
@@ -18,13 +18,16 @@ TYPE_COLORS = {
 
 @router.get("/map-data")
 def get_gis_map_data():
-    rows = query(
-        """SELECT z.id, z.name, z.type, z.state, z.district, z.area_ha,
-                  z.metadata, ST_AsGeoJSON(z.geom) as geojson
-           FROM zones z
-           WHERE z.geom IS NOT NULL
-           ORDER BY z.type, z.name"""
-    )
+    try:
+        rows = query_strict(
+            """SELECT z.id, z.name, z.type, z.state, z.district, z.area_ha,
+                      z.metadata, ST_AsGeoJSON(z.geom) as geojson
+               FROM zones z
+               WHERE z.geom IS NOT NULL
+               ORDER BY z.type, z.name"""
+        )
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
     result = []
     for r in rows:
         try:

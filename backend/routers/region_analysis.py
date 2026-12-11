@@ -2,6 +2,7 @@ import math
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
+from backend.services.ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["region-analysis"])
@@ -11,13 +12,15 @@ REGION_CENTERS = {
     "similipal": (22.23, 86.41),
     "jyotikuchi": (26.17, 91.77),
     "laisong": (25.85, 92.95),
+    "kukrail": (26.905, 80.982),
 }
 
 REGION_META = {
-    "corbett": {"name": "Corbett National Park", "state": "Uttarakhand", "area_sq_km": 1318},
-    "similipal": {"name": "Similipal National Park", "state": "Odisha", "area_sq_km": 2750},
-    "jyotikuchi": {"name": "Jyotikuchi Dhopolia Hill", "state": "Assam", "area_sq_km": 85},
-    "laisong": {"name": "Laisong Reserved Forest", "state": "Assam", "area_sq_km": 450},
+    "corbett": {"name": "Corbett National Park", "state": "Uttarakhand", "area_sq_km": 648.11},
+    "similipal": {"name": "Similipal National Park", "state": "Odisha", "area_sq_km": 10069.58},
+    "jyotikuchi": {"name": "Jyotikuchi Dhopolia Hill", "state": "Assam", "area_sq_km": 664.17},
+    "laisong": {"name": "Laisong Reserved Forest", "state": "Assam", "area_sq_km": 443.87},
+    "kukrail": {"name": "Kukrail Reserve Forest", "state": "Uttar Pradesh", "area_sq_km": 70.11},
 }
 
 
@@ -97,8 +100,22 @@ def _generate_explanation(risk_pct: float, features: dict) -> str:
     return reason
 
 
+_region_cache = TTLCache(ttl_seconds=300)
+
+
 @router.get("/region-analysis/{region}")
 def region_analysis(region: str):
+    if region not in REGION_CENTERS:
+        raise HTTPException(status_code=404, detail=f"Unknown region: {region}")
+    cached = _region_cache.get(region)
+    if cached is not None:
+        return cached
+    result = _region_analysis_uncached(region)
+    _region_cache.set(region, result)
+    return result
+
+
+def _region_analysis_uncached(region: str):
     if region not in REGION_CENTERS:
         raise HTTPException(status_code=404, detail=f"Unknown region: {region}")
 
@@ -176,10 +193,26 @@ def region_analysis(region: str):
             "confidence": confidence,
         },
         "model": {
-            "name": "Ensemble (XGBoost + CatBoost)" if not fallback_used else "Fallback Mock Model",
-            "type": "VotingClassifier" if not fallback_used else "Mock",
-            "features": list(features.keys()),
-            "feature_count": len(features),
+            "name": (
+                "Unified v2 20-Feature Model"
+                if (not fallback_used and getattr(predictor, "is_v2", False))
+                else ("Ensemble (XGBoost + CatBoost)" if not fallback_used else "Fallback Mock Model")
+            ),
+            "type": (
+                type(predictor.model).__name__
+                if not fallback_used
+                else "Mock"
+            ),
+            "features": (
+                predictor._bundle["features"]
+                if (not fallback_used and getattr(predictor, "is_v2", False) and predictor._bundle)
+                else list(features.keys())
+            ),
+            "feature_count": (
+                len(predictor._bundle["features"])
+                if (not fallback_used and getattr(predictor, "is_v2", False) and predictor._bundle)
+                else len(features)
+            ),
         },
         "weather": {
             "temperature": temp,

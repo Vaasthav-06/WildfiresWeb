@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
+import { LazyMotion, domAnimation } from "framer-motion";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { LanguageProvider } from "@/components/auth/LanguageProvider";
 
@@ -10,7 +11,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={qc}>
       <LanguageProvider>
-        <AuthProvider>{children}</AuthProvider>
+        <LazyMotion features={domAnimation} strict>
+          <AuthProvider>{children}</AuthProvider>
+        </LazyMotion>
       </LanguageProvider>
     </QueryClientProvider>
   );

@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "@/lib/constants";
+import { useQueryFetch } from "@/hooks/useQueryFetch";
 
 interface ZoneFeature { id: number; name: string; type: string; state?: string; geojson: string; ndvi_change: number; cover_change: number; trend: string; color: string }
 
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export default function DeforestationMap({ onZonesLoaded, onZoneClick, onRectDraw, drawMode, onDrawEnd }: Props) {
+  const qf = useQueryFetch();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const rectRef = useRef<L.Rectangle | null>(null);
@@ -45,9 +47,10 @@ export default function DeforestationMap({ onZonesLoaded, onZoneClick, onRectDra
     L.control.attribution({ position: "bottomright", prefix: false }).addTo(map);
     mapRef.current = map;
 
-    fetch(api("/api/v1/deforestation/map-data"))
-      .then((r) => (r.ok ? r.json() : []))
+    qf<ZoneFeature[]>(api("/api/v1/deforestation/map-data"))
+      .catch(() => [] as ZoneFeature[])
       .then((zones: ZoneFeature[]) => {
+        if (mapRef.current !== map) return;
         const distinct = zones.filter((z) => z.type === "reserve");
         onZonesLoaded(distinct);
         distinct.forEach((z) => {
