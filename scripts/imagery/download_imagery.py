@@ -17,9 +17,9 @@ from typing import Any
 try:
     import ee
 except ImportError as exc:
-    raise SystemExit("Install Earth Engine first: pip install -r scripts/requirements-earthengine.txt") from exc
+    raise SystemExit("Install Earth Engine first: pip install -r scripts/imagery/requirements-earthengine.txt") from exc
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 MANIFEST_PATH = ROOT / "data" / "imagery" / "manifest.json"
 BOUNDARIES = {name: f"{name}_boundary.geojson" for name in ("laisong", "corbett", "jyotikuchi", "similipal")}

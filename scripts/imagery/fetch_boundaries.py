@@ -9,7 +9,7 @@ import time
 import os
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
-OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend", "public", "gis", "boundaries")
+OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "public", "gis", "boundaries")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 REGIONS = {

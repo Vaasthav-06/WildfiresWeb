@@ -7,9 +7,9 @@ new imagery.
 
 Usage
 -----
-    python scripts/convert_to_cog.py
-    python scripts/convert_to_cog.py --regions laisong corbett
-    python scripts/convert_to_cog.py --workers 4
+    python scripts/imagery/convert_to_cog.py
+    python scripts/imagery/convert_to_cog.py --regions laisong corbett
+    python scripts/imagery/convert_to_cog.py --workers 4
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
 log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 IMAGERY_DIR = ROOT / "data" / "imagery"
 ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
 

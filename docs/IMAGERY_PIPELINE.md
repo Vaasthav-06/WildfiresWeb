@@ -1,6 +1,6 @@
 # Automated real imagery pipeline
 
-`scripts/download_imagery.py` reads the repository boundary GeoJSON files directly and queues GeoTIFF exports to Google Drive through the Earth Engine Python API. No Earth Engine table uploads, Cloud Storage bucket, or billing setup are required.
+`scripts/imagery/download_imagery.py` reads the repository boundary GeoJSON files directly and queues GeoTIFF exports to Google Drive through the Earth Engine Python API. No Earth Engine table uploads, Cloud Storage bucket, or billing setup are required.
 
 ## One-time setup
 

@@ -10,8 +10,8 @@ will automatically use them to train and cache the Random Forest model.
 
 Usage
 -----
-    python scripts/extract_worldcover.py --project wildfire-india-ee
-    python scripts/extract_worldcover.py --project wildfire-india-ee \\
+    python scripts/imagery/extract_worldcover.py --project wildfire-india-ee
+    python scripts/imagery/extract_worldcover.py --project wildfire-india-ee \\
         --regions laisong corbett --n-samples 8000 --workers 4
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
 log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 IMAGERY_DIR = ROOT / "data" / "imagery"
 ALL_REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
@@ -205,7 +205,7 @@ def main() -> None:
             ee.Initialize()
         log.info("Earth Engine initialised (project=%s)", args.project)
     except ImportError as exc:
-        raise SystemExit("Install earthengine-api: pip install -r scripts/requirements-earthengine.txt") from exc
+        raise SystemExit("Install earthengine-api: pip install -r scripts/imagery/requirements-earthengine.txt") from exc
     except Exception as exc:
         raise SystemExit(f"EE authentication failed: {exc}") from exc
 

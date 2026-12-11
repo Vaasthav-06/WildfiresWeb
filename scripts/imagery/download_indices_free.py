@@ -17,7 +17,7 @@ import requests
 import rasterio
 from rasterio.merge import merge
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 OUTPUT_DIR = ROOT / "data" / "imagery"
 
