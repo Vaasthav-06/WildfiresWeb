@@ -97,3 +97,23 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* GIS & Geo-fencing map */
+.gis-map .leaflet-tooltip.gis-tip {
+  background: #0F172A; color: #F8FAFC; border: none; border-radius: 6px;
+  padding: 4px 8px; font: 500 11.5px/1.35 Inter, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.gis-map .leaflet-tooltip.gis-tip::before { display: none; }
+.gis-map .leaflet-tooltip.gis-label {
+  display: none; background: none; border: none; box-shadow: none; padding: 0;
+  font: 600 11px/1.2 Inter, sans-serif; color: #1E293B; white-space: nowrap; pointer-events: none;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff;
+}
+.gis-map.gis-dark .leaflet-tooltip.gis-label { color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 3px #000; }
+.gis-map .leaflet-tooltip.gis-label::before { display: none; }
+.gis-map.gis-labels .leaflet-tooltip.gis-label,
+.gis-map .leaflet-tooltip.gis-label.gis-label-hover { display: block; }
+/* hide hairline gaps between tiles on 125 %/150 % display scaling */
+.gis-map .leaflet-tile-container img.leaflet-tile { width: 257px !important; height: 257px !important; }
+.gis-map .leaflet-control-attribution { opacity: .85 !important; background: rgba(255,255,255,.7) !important; color: #334155; }
+.gis-map .leaflet-control-scale-line { border-color: #334155; background: rgba(255,255,255,.75); font-size: 10px; }

@@ -1,457 +1,220 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { m as motion, AnimatePresence } from "framer-motion";
+import { AlertTriangle, ArrowLeft, Info, Layers } from "lucide-react";
+import Sidebar from "@/components/gis/Sidebar";
+import InsightPanel from "@/components/gis/InsightPanel";
+import FeatureCard from "@/components/gis/FeatureCard";
+import { useFences, useFireHistory, useLiveFires, useOsmLayers, usePastFires } from "@/hooks/useGeofence";
 import {
-  Layers, Trees, Building2, MapPin,
-  Shield, ChevronRight, Info, BarChart3, AlertTriangle,
-  Globe2, Navigation2, PanelLeft
-} from "lucide-react";
-import { REGIONS } from "@/lib/regions";
-import { ZONE_STYLE } from "@/lib/gisLayers";
-import { useAlerts, useAlertSummary, type Alert } from "@/hooks/useAlerts";
+  DEFAULT_LAYERS, osmKind,
+  type Basemap, type Detection, type LayerKey, type PastFire, type RegionLive, type Selection,
+} from "@/lib/geofence";
 
-const GISPortalMap = dynamic(
-  () => import("@/components/gis-portal/GISPortalMap"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-full w-full animate-pulse bg-slate-100 flex items-center justify-center">
-        <div className="text-slate-400 text-sm">Loading GIS Map…</div>
+const GisMap = dynamic(() => import("@/components/gis/GisMap"), {
+  ssr: false,
+  loading: () => <div className="absolute inset-0 animate-pulse bg-slate-800" />,
+});
+
+/** Phones/tablets: panels open over the map, so they need a way back. */
+function CloseBar({ onClose, className }: { onClose: () => void; className: string }) {
+  return (
+    <button
+      onClick={onClose}
+      className={`flex w-full shrink-0 items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[12.5px] font-semibold text-slate-700 ${className}`}
+    >
+      <ArrowLeft className="h-4 w-4" /> Back to map
+    </button>
+  );
+}
+
+const NO_FIRES: Detection[] = [];
+const NO_PAST: PastFire[] = [];
+
+export default function GisPortalPage() {
+  const fencesQ = useFences();
+  const regions = useMemo(() => fencesQ.data?.regions ?? [], [fencesQ.data]);
+  const [regionId, setRegionId] = useState("corbett");
+  const region = regions.find((r) => r.id === regionId) ?? regions[0];
+
+  const [days, setDays] = useState(2);
+  const firesQ = useLiveFires(days);
+  const historyQ = useFireHistory();
+  const osmQ = useOsmLayers(region?.id ?? regionId);
+
+  const [layers, setLayers] = useState(DEFAULT_LAYERS);
+  const [basemap, setBasemap] = useState<Basemap>("satellite");
+  const [year, setYear] = useState<number | null>(null);
+  const pastQ = usePastFires(region?.id ?? regionId, layers.past);
+
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lon: number; n: number } | null>(null);
+  const [panel, setPanel] = useState<"none" | "left" | "right">("none"); // phones only
+
+  const liveByRegion = useMemo(() => {
+    if (!firesQ.data) return null;
+    return Object.fromEntries(firesQ.data.regions.map((r) => [r.region_id, r])) as Record<string, RegionLive>;
+  }, [firesQ.data]);
+
+  const past = useMemo(() => {
+    const pts = pastQ.data ?? NO_PAST;
+    return year === null ? pts : pts.filter((p) => p[2].startsWith(String(year)));
+  }, [pastQ.data, year]);
+
+  const counts = useMemo(() => {
+    const c: Partial<Record<LayerKey, number>> = {};
+    for (const f of osmQ.data?.features ?? []) {
+      const k = osmKind((f.properties ?? {}) as { layer_type?: string });
+      if (k) c[k] = (c[k] ?? 0) + 1;
+    }
+    if (region) c.fences = region.zones.features.length;
+    if (firesQ.data && region) c.live = firesQ.data.detections.filter((d) => d.region_id === region.id).length;
+    if (pastQ.data) c.past = past.length;
+    return c;
+  }, [osmQ.data, region, firesQ.data, pastQ.data, past.length]);
+
+  const toggle = useCallback((k: LayerKey) => setLayers((l) => ({ ...l, [k]: !l[k] })), []);
+
+  const [fitKey, setFitKey] = useState(0);
+  const pickRegion = useCallback((id: string) => {
+    setRegionId(id);
+    setFitKey((k) => k + 1);
+    setSelection(null);
+    setYear(null);
+    setPanel("none");
+  }, []);
+
+  const pickFire = useCallback((d: Detection) => {
+    setSelection({ kind: "fire", d });
+    setFocus((f) => ({ lat: d.lat, lon: d.lon, n: (f?.n ?? 0) + 1 }));
+    setPanel("none");
+  }, []);
+
+  const pickYear = useCallback((y: number | null) => {
+    setYear(y);
+    if (y !== null) setLayers((l) => (l.past ? l : { ...l, past: true }));
+  }, []);
+
+  const selectedFireId = selection?.kind === "fire" ? selection.d.id : null;
+
+  if (fencesQ.isError) {
+    return (
+      <div className="flex h-[calc(100dvh-65px)] items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-sm rounded-xl bg-white p-5 text-center shadow ring-1 ring-slate-200">
+          <AlertTriangle className="mx-auto h-6 w-6 text-red-500" />
+          <p className="mt-2 text-[14px] font-semibold text-slate-900">Cannot load the geo-fences</p>
+          <p className="mt-1 text-[12.5px] text-slate-500">{(fencesQ.error as Error).message}</p>
+          <button onClick={() => fencesQ.refetch()} className="mt-3 rounded-lg bg-slate-900 px-4 py-1.5 text-[12.5px] font-semibold text-white">Try again</button>
+        </div>
       </div>
-    ),
+    );
   }
-);
-
-type OverlayKey = "boundaries" | "geofence" | "buildings" | "locations" | "alerts";
-
-const LAYER_CONFIG: Array<{ key: OverlayKey; label: string; icon: React.ElementType; color: string }> = [
-  { key: "boundaries", label: "Reserve Boundaries", icon: Globe2, color: "#16A34A" },
-  { key: "geofence", label: "Geo-Fence Zones", icon: Shield, color: "#DC2626" },
-  { key: "buildings", label: "Infrastructure", icon: Building2, color: "#D97706" },
-  { key: "locations", label: "Landmarks & Posts", icon: MapPin, color: "#7C3AED" },
-  { key: "alerts", label: "Active Fire Alerts", icon: AlertTriangle, color: "#DC2626" },
-];
-
-const ZONE_LEGEND = [
-  { type: "core_zone" as const, abbr: "C" },
-  { type: "buffer_zone" as const, abbr: "B" },
-  { type: "eco_sensitive_zone" as const, abbr: "E" },
-];
-
-// Per-region administrative metadata
-const REGION_ADMIN: Record<string, {
-  division: string;
-  ranges: string[];
-  beats: string;
-  compartments: string;
-  area_ha: string;
-}> = {
-  corbett: {
-    division: "Corbett Tiger Reserve",
-    ranges: ["Dhikala", "Bijrani", "Jhirna", "Dhela", "Sonanadi"],
-    beats: "47 beats across 5 ranges",
-    compartments: "122 compartments",
-    area_ha: "1,31,800 ha",
-  },
-  similipal: {
-    division: "Similipal Tiger Reserve, Baripada",
-    ranges: ["Baripada", "Khadgarh", "Pithabata", "Nawana", "Jashipur"],
-    beats: "64 beats across 5 ranges",
-    compartments: "241 compartments",
-    area_ha: "2,75,000 ha",
-  },
-  jyotikuchi: {
-    division: "Kamrup Forest Division",
-    ranges: ["Jyotikuchi Range"],
-    beats: "8 beats",
-    compartments: "22 compartments",
-    area_ha: "8,500 ha",
-  },
-  laisong: {
-    division: "Dima Hasao Forest Division",
-    ranges: ["Haflong Range", "Laisong Range"],
-    beats: "18 beats across 2 ranges",
-    compartments: "56 compartments",
-    area_ha: "45,000 ha",
-  },
-};
-
-export default function GISPortalPage() {
-  const [activeRegion, setActiveRegion] = useState("corbett");
-  const [visibleLayers, setVisibleLayers] = useState<Record<OverlayKey, boolean>>({
-    boundaries: true,
-    geofence: true,
-    buildings: true,
-    locations: true,
-    alerts: true,
-  });
-  const [selectedFeature, setSelectedFeature] = useState<Record<string, string> | null>(null);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const isMobile = useIsMobile();
-  const [sidebarPref, setSidebarOpen] = useState<boolean | null>(null);
-  const sidebarOpen = sidebarPref ?? !isMobile; // closed by default on phones
-  const { data: alerts = [] } = useAlerts();
-  const { data: alertSummary = [] } = useAlertSummary();
-
-  const region = REGIONS.find((r) => r.id === activeRegion)!;
-  const admin = REGION_ADMIN[activeRegion];
-
-  const toggleLayer = useCallback((key: OverlayKey) => {
-    setVisibleLayers((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
-
-  const handleFeatureClick = useCallback((props: Record<string, string>) => {
-    setSelectedFeature(props);
-  }, []);
-
-  const handleAlertClick = useCallback((alert: Alert) => {
-    setSelectedFeature({
-      name: alert.zone_name,
-      layer_type: "Fire alert",
-      description: `${alert.date} · ${alert.confidence.toUpperCase()} confidence`,
-      protection_level: `FRP ${alert.frp.toFixed(1)} MW`,
-      state: alert.state,
-    });
-  }, []);
 
   return (
-    <div className="flex h-[calc(100vh-64px)] overflow-hidden bg-white">
-      {/* ─── LEFT SIDEBAR ─── */}
-      <aside className={`${sidebarOpen ? "" : "hidden"} w-[300px] md:w-[340px] max-md:absolute max-md:left-0 max-md:top-16 max-md:bottom-0 max-md:z-[600] shrink-0 overflow-y-auto bg-[#F8FAFC] border-r border-slate-200 flex flex-col`}>
-        {/* Header */}
-        <div className="p-5 border-b border-slate-200">
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-            <div className="flex items-center gap-2 mb-1">
-              <Globe2 className="h-5 w-5 text-emerald-600" />
-              <h1 className="text-[17px] font-bold text-slate-900 tracking-tight">Forest Operations</h1>
-            </div>
-            <p className="text-[12px] text-slate-500 leading-relaxed">
-              Spatial database, geo-fencing, administrative layers & real-time alerts
-            </p>
-          </motion.div>
-        </div>
-
-        {/* Region Selector */}
-        <div className="p-4 border-b border-slate-200">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Monitored Regions</p>
-          <div className="space-y-1.5">
-            {REGIONS.map((r) => (
-              <button
-                key={r.id}
-                onClick={() => setActiveRegion(r.id)}
-                className={`w-full flex items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
-                  activeRegion === r.id
-                    ? "bg-emerald-50 ring-1 ring-emerald-200 text-slate-900"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <Trees className={`h-4 w-4 shrink-0 mt-0.5 ${activeRegion === r.id ? "text-emerald-600" : "text-slate-400"}`} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[12px] font-semibold leading-tight">{r.name}</p>
-                  <p className="text-[11px] mt-0.5 text-slate-500">{r.state} · {r.area_sq_km} km²</p>
-                </div>
-                {activeRegion === r.id && (
-                  <div className="h-2 w-2 rounded-full bg-emerald-500 shrink-0 mt-1.5" />
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Layer Controls */}
-        <div className="p-4 border-b border-slate-200">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-2">
-            <Layers className="h-3 w-3" /> Map Layers
-          </p>
-          <div className="space-y-1.5">
-            {LAYER_CONFIG.map(({ key, label, icon: Icon, color }) => (
-              <button
-                key={key}
-                onClick={() => toggleLayer(key)}
-                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-all ${
-                  visibleLayers[key]
-                    ? "bg-slate-100 text-slate-700"
-                    : "text-slate-500 hover:bg-slate-50"
-                }`}
-              >
-                <div
-                  className={`h-4 w-4 rounded border-2 flex items-center justify-center shrink-0 transition-all`}
-                  style={{
-                    background: visibleLayers[key] ? color : "transparent",
-                    borderColor: visibleLayers[key] ? color : "#CBD5E1",
-                  }}
-                >
-                  {visibleLayers[key] && (
-                    <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polyline points="2,6 5,9 10,3" />
-                    </svg>
-                  )}
-                </div>
-                <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} />
-                <span className="text-[12px] font-medium">{label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Zone Legend */}
-          <div className="mt-4 pt-4 border-t border-slate-200">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Zone Types</p>
-            <div className="space-y-1.5">
-              {ZONE_LEGEND.map(({ type }) => {
-                const style = ZONE_STYLE[type];
-                return (
-                  <div key={type} className="flex items-center gap-2">
-                    <div
-                      className="h-3 w-6 rounded-sm"
-                      style={{ background: style.fill, opacity: 0.8, border: `2px solid ${style.color}` }}
-                    />
-                    <span className="text-[11px] text-slate-600">{style.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Administrative Info */}
-        {admin && (
-          <div className="p-4 flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-2">
-              <BarChart3 className="h-3 w-3" /> Administrative Data
-            </p>
-            <div className="space-y-3">
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5">
-                <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-0.5">Division</p>
-                <p className="text-[12px] text-slate-700 font-medium">{admin.division}</p>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5">
-                <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-1.5">Ranges</p>
-                <div className="flex flex-wrap gap-1">
-                  {admin.ranges.map((r) => (
-                    <span key={r} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700 font-medium">
-                      {r}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg bg-slate-50 px-3 py-2.5">
-                  <p className="text-[10px] text-slate-400 mb-0.5">Beats</p>
-                  <p className="text-[11px] text-slate-700">{admin.beats}</p>
-                </div>
-                <div className="rounded-lg bg-slate-50 px-3 py-2.5">
-                  <p className="text-[10px] text-slate-400 mb-0.5">Total Area</p>
-                  <p className="text-[11px] text-slate-700">{admin.area_ha}</p>
-                </div>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5">
-                <p className="text-[10px] text-slate-400 mb-0.5">Compartments</p>
-                <p className="text-[12px] text-slate-700">{admin.compartments}</p>
-              </div>
-            </div>
-
-            {/* Spatial Query Info */}
-            <div className="mt-4 rounded-lg bg-blue-50 ring-1 ring-blue-100 px-3 py-2.5">
-              <div className="flex items-center gap-2 mb-1.5">
-                <Navigation2 className="h-3 w-3 text-blue-500" />
-                <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Spatial Query</p>
-              </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Point-in-polygon checks classify any detection coordinate against
-                Core, Buffer, and Eco-Sensitive zones in real time to prioritize
-                field verification alerts.
-              </p>
-            </div>
-          </div>
+    <div className="relative flex h-[calc(100dvh-65px)] overflow-clip bg-slate-100">
+      <aside
+        className={`flex w-[290px] shrink-0 flex-col border-r border-slate-200 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-[800] max-lg:shadow-2xl ${
+          panel === "left" ? "" : "max-lg:hidden"
+        }`}
+      >
+        <CloseBar onClose={() => setPanel("none")} className="lg:hidden" />
+        {region ? (
+          <Sidebar
+            regions={regions}
+            regionId={region.id}
+            onRegion={pickRegion}
+            live={liveByRegion}
+            liveError={firesQ.isError}
+            history={historyQ.data}
+            layers={layers}
+            onToggle={toggle}
+            counts={counts}
+            basemap={basemap}
+            onBasemap={setBasemap}
+          />
+        ) : (
+          <div className="flex-1 animate-pulse bg-white" />
         )}
       </aside>
 
-      {/* ─── MAIN MAP ─── */}
-      <main className="flex-1 relative overflow-hidden">
-        <button
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          aria-label="Toggle sidebar"
-          className="md:hidden absolute top-3 left-3 z-[700] rounded-lg bg-white p-2 shadow ring-1 ring-slate-200 text-slate-600"
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
-        <GISPortalMap
-          activeRegion={activeRegion}
-          visibleLayers={visibleLayers}
-          onFeatureClick={handleFeatureClick}
-          alerts={alerts}
-          onAlertClick={handleAlertClick}
+      <main className="relative min-w-0 flex-1">
+        <GisMap
+          fences={regions}
+          regionId={region?.id ?? regionId}
+          fitKey={fitKey}
+          layers={layers}
+          basemap={basemap}
+          live={firesQ.data?.detections ?? NO_FIRES}
+          past={layers.past ? past : NO_PAST}
+          osm={osmQ.data}
+          selection={selection}
+          focus={focus}
+          onSelect={setSelection}
         />
 
-        {/* Active Region Badge */}
-        <motion.div
-          key={activeRegion}
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="absolute top-14 left-4 z-[500] flex items-center gap-3 rounded-xl bg-white/95 backdrop-blur-md px-4 py-2.5 shadow-xl ring-1 ring-slate-200/80"
-        >
-          <Trees className="h-4 w-4 text-emerald-600" />
-          <div>
-            <p className="text-[13px] font-bold text-slate-900">{region?.name}</p>
-            <p className="text-[11px] text-slate-500">{region?.state} · {region?.forest_type}</p>
-          </div>
-        </motion.div>
-
-        {/* Feature Info Popup */}
-        <AnimatePresence>
-          {selectedFeature && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[500] rounded-2xl bg-white/95 backdrop-blur-md px-5 py-4 shadow-2xl ring-1 ring-slate-200/80 max-w-[480px] w-full mx-4"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Info className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
-                      {selectedFeature.zone_type
-                        ? ZONE_STYLE[selectedFeature.zone_type as keyof typeof ZONE_STYLE]?.label || "Zone"
-                        : selectedFeature.layer_type || "Feature"}
-                    </p>
-                  </div>
-                  <p className="text-[14px] font-bold text-slate-900 truncate">
-                    {selectedFeature.name || "Unnamed Feature"}
-                  </p>
-                  {selectedFeature.description && (
-                    <p className="mt-1 text-[12px] text-slate-500 line-clamp-2">{selectedFeature.description}</p>
-                  )}
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {selectedFeature.protection_level && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                        Protection: {selectedFeature.protection_level}
-                      </span>
-                    )}
-                    {selectedFeature.management_unit && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                        {selectedFeature.management_unit}
-                      </span>
-                    )}
-                    {selectedFeature.area_sqkm && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                        {selectedFeature.area_sqkm} km²
-                      </span>
-                    )}
-                    {selectedFeature.state && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                        {selectedFeature.state}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <button
-                  onClick={() => setSelectedFeature(null)}
-                  className="text-slate-400 hover:text-slate-600 transition-colors text-xl leading-none shrink-0"
-                >
-                  ×
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="absolute bottom-5 left-4 z-[500] rounded-xl bg-white/95 backdrop-blur-md px-4 py-3 shadow-xl ring-1 ring-slate-200/80">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Geo-Fence Monitoring</p>
-          <p className="mt-1 text-[13px] font-semibold text-slate-900">{alerts.length} active detection{alerts.length === 1 ? "" : "s"}</p>
-          <p className="text-[11px] text-slate-500">{alertSummary.filter((zone) => zone.status !== "safe").length} monitored zone{alertSummary.filter((zone) => zone.status !== "safe").length === 1 ? "" : "s"} under watch</p>
+        <div className="absolute left-3 top-3 z-[700] flex gap-2 lg:hidden">
+          <button
+            onClick={() => setPanel(panel === "left" ? "none" : "left")}
+            className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 shadow ring-1 ring-slate-200"
+          >
+            <Layers className="h-4 w-4" /> Areas &amp; layers
+          </button>
+        </div>
+        <div className="absolute right-3 top-3 z-[700] xl:hidden">
+          <button
+            onClick={() => setPanel(panel === "right" ? "none" : "right")}
+            className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 shadow ring-1 ring-slate-200"
+          >
+            <Info className="h-4 w-4" /> Fires &amp; details
+          </button>
         </div>
 
-        {/* Right panel toggle */}
-        <button
-          onClick={() => setRightPanelOpen((p) => !p)}
-          className="absolute top-4 right-4 z-[500] rounded-lg bg-white/95 backdrop-blur-md p-2 shadow-lg ring-1 ring-slate-200/80 text-slate-500 hover:text-slate-700 transition-colors"
-          title="Toggle info panel"
-        >
-          <ChevronRight
-            className={`h-4 w-4 transition-transform duration-300 ${rightPanelOpen ? "rotate-180" : ""}`}
-          />
-        </button>
+        {layers.past && pastQ.isFetching && (
+          <div className="absolute left-1/2 top-3 z-[700] -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1 text-[11.5px] font-medium text-white">
+            Loading past fires…
+          </div>
+        )}
+        {layers.past && year !== null && !pastQ.isFetching && (
+          <div className="absolute left-1/2 top-3 z-[700] flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900/85 py-1 pl-3 pr-1 text-[11.5px] font-medium text-white">
+            Past fires in {year}: {past.length.toLocaleString("en-IN")}
+            <button onClick={() => setYear(null)} className="rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25">All years</button>
+          </div>
+        )}
 
-        {/* Right info panel */}
-        <AnimatePresence>
-          {rightPanelOpen && (
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              transition={{ duration: 0.2 }}
-              className="absolute top-14 right-4 z-[500] w-[180px] md:w-[260px] space-y-3"
-            >
-              {/* Region overview */}
-              <div className="rounded-xl bg-white/95 backdrop-blur-md p-4 ring-1 ring-slate-200/80 shadow-xl">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Region Overview</p>
-                <div className="space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-[11px] text-slate-500">Forest Type</span>
-                    <span className="text-[11px] text-slate-700 font-medium text-right max-w-[130px] leading-tight">
-                      {region?.forest_type}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[11px] text-slate-500">Fire Season</span>
-                    <span className="text-[11px] text-slate-700 font-medium">{region?.fire_season}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[11px] text-slate-500">Elevation</span>
-                    <span className="text-[11px] text-slate-700 font-medium">{region?.elevation}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[11px] text-slate-500">Area</span>
-                    <span className="text-[11px] text-slate-700 font-medium">{region?.area_sq_km} km²</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Geo-fence zones summary */}
-              <div className="rounded-xl bg-white/95 backdrop-blur-md p-4 ring-1 ring-slate-200/80 shadow-xl">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2 flex items-center gap-1.5">
-                  <AlertTriangle className="h-3 w-3 text-amber-500" /> Zone Priority
-                </p>
-                <div className="space-y-1.5">
-                  {ZONE_LEGEND.map(({ type }) => {
-                    const style = ZONE_STYLE[type];
-                    return (
-                      <div key={type} className="flex items-center gap-2">
-                        <div
-                          className="h-2.5 w-5 rounded-sm shrink-0"
-                          style={{ background: style.fill, border: `1.5px solid ${style.color}` }}
-                        />
-                        <span className="text-[11px] text-slate-700">{style.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
-                  Alerts inside Core Zones are classified critical. Buffer alerts are high priority. Eco-Sensitive zone alerts are elevated.
-                </p>
-              </div>
-
-              {/* Coordinates */}
-              <div className="rounded-xl bg-white/95 backdrop-blur-md p-4 ring-1 ring-slate-200/80 shadow-xl">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Coordinates</p>
-                <p className="text-[11px] text-slate-700 font-mono">
-                  Centre: {region?.center.lat}°N, {region?.center.lon}°E
-                </p>
-                <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                  Bounds: {region?.bounds.lat_min}–{region?.bounds.lat_max}°N
-                </p>
-                <p className="text-[11px] text-slate-500 font-mono">
-                  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{region?.bounds.lon_min}–{region?.bounds.lon_max}°E
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {selection && (
+          <div className="absolute bottom-10 left-1/2 z-[750] -translate-x-1/2">
+            <FeatureCard selection={selection} onClose={() => setSelection(null)} />
+          </div>
+        )}
       </main>
+
+      <aside
+        className={`flex w-[340px] shrink-0 flex-col border-l border-slate-200 max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-[800] max-xl:shadow-2xl max-sm:w-full ${
+          panel === "right" ? "" : "max-xl:hidden"
+        }`}
+      >
+        <CloseBar onClose={() => setPanel("none")} className="xl:hidden" />
+        {region ? (
+          <InsightPanel
+            region={region}
+            fires={firesQ.data}
+            firesLoading={firesQ.isLoading}
+            firesFetching={firesQ.isFetching}
+            firesError={firesQ.isError ? (firesQ.error as Error).message : null}
+            days={days}
+            onDays={setDays}
+            onRefresh={() => firesQ.refetch()}
+            selectedId={selectedFireId}
+            onPickFire={pickFire}
+            history={historyQ.data}
+            year={year}
+            onYear={pickYear}
+          />
+        ) : (
+          <div className="flex-1 animate-pulse bg-white" />
+        )}
+      </aside>
     </div>
   );
 }

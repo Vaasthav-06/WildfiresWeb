@@ -1,10 +1,9 @@
 export default function Loading() {
   return (
-    <div className="flex h-[calc(100vh-64px)] items-center justify-center bg-[#F8FAFC]">
-      <div className="flex flex-col items-center gap-4">
-        <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-blue-600 border-t-transparent" />
-        <p className="text-[14px] font-medium text-slate-500">Loading GIS Portal...</p>
-      </div>
+    <div className="flex h-[calc(100dvh-65px)] bg-slate-100">
+      <div className="w-[290px] shrink-0 animate-pulse border-r border-slate-200 bg-white max-lg:hidden" />
+      <div className="flex-1 animate-pulse bg-slate-800" />
+      <div className="w-[340px] shrink-0 animate-pulse border-l border-slate-200 bg-white max-xl:hidden" />
     </div>
   );
 }

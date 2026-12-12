@@ -83,12 +83,9 @@ def _find_containing_zone(lat: float, lon: float) -> dict | None:
     return _zones[min(_tree_zone_index[int(h)] for h in hits)]  # first zone in file order, as before
 
 
-def _alert_key(lat: float, lon: float, zone_id: str, window_minutes: int = DEDUP_WINDOW_MINUTES) -> str:
-    bucket = round(lat, 3), round(lon, 3), zone_id
-    now = datetime.now(timezone.utc)
-    window = now - timedelta(minutes=window_minutes)
-    hour_bucket = now.strftime("%Y%m%d%H")
-    raw = f"{bucket}_{hour_bucket}"
+def _alert_key(lat: float, lon: float, zone_id: str, acq_date: str) -> str:
+    # One alert per detection: the same satellite point must not re-alert on every hourly refresh.
+    raw = f"{round(lat, 4)}_{round(lon, 4)}_{zone_id}_{acq_date}"
     return hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -126,7 +123,7 @@ def _check_and_alert():
         if not _should_alert(detection, zone):
             continue
 
-        key = _alert_key(lat, lon, zone["id"])
+        key = _alert_key(lat, lon, zone["id"], detection.get("date", ""))
 
         if key in seen_keys:
             continue

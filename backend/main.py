@@ -57,6 +57,15 @@ async def lifespan(app: FastAPI):
         from backend.services.geo_fence import start_geo_fence_worker
         start_geo_fence_worker()
 
+        def _warm_geofence():  # fences + first NASA FIRMS download, so the GIS page opens fast
+            try:
+                from backend.services.geofence_live import live_fires
+                live_fires(2)
+            except Exception as e:
+                logger.info(f"Geo-fence warm-up skipped: {e}")
+
+        threading.Thread(target=_warm_geofence, daemon=True).start()
+
     yield
 
 
@@ -84,6 +93,7 @@ from backend.routers.auth import router as auth_router
 from backend.routers.admin import router as admin_router
 from backend.routers.deforestation import router as deforestation_router
 from backend.routers.gis import router as gis_router
+from backend.routers.geofence import router as geofence_router
 from backend.routers.monitoring import router as monitoring_router
 from backend.routers.reports import router as reports_router
 from backend.routers.encroachment import router as encroachment_router
@@ -101,6 +111,7 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(deforestation_router)
 app.include_router(gis_router)
+app.include_router(geofence_router)
 app.include_router(monitoring_router)
 app.include_router(reports_router)
 app.include_router(encroachment_router)
