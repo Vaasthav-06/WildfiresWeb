@@ -90,8 +90,7 @@ class WildfirePredictor:
         self._bundle: Optional[dict] = None
         self._legacy_model: Optional[object] = None
         self._spatial_grid: Optional[pd.DataFrame] = None
-        self.last_heatmap_weather_degraded = False
-        self.last_heatmap_fallback_points = 0
+        self.last_heatmap_missing_points = 0
         model_name = os.environ.get("WILDFIRE_V2_MODEL", "xgboost_v2.pkl")
         # Prefer the copy shipped inside WILDFIRE_WEB (works in Docker), else the parent repo's.
         self._v2_model_path = _first_existing(_ENGINE_ROOT / "models" / "v2" / model_name, _REPO_ROOT / "models" / "v2" / model_name)
@@ -176,35 +175,30 @@ class WildfirePredictor:
             "humidity": humidity,
             "wind": wind,
             "model_version": f"v2-{len(self._bundle['features'])}f" if self.is_v2 else "legacy-14f",
-            "weather_degraded": bool(weather.get("degraded", False)),
         }
+
+    def _score_points(self, points: list[tuple[float, float]], weather: list[dict | None]) -> list[dict]:
+        """Risk for the points that have live weather; points without it are left out."""
+        live = [(p, w) for p, w in zip(points, weather) if w is not None]
+        if not live:
+            return []
+        if self.is_v2:
+            probs = self._predict_v2_rows([{"lat": lat, "lon": lon, **w} for (lat, lon), w in live])
+            risks = [float(p) * 100.0 for p in probs]
+        else:
+            month = datetime.now().month
+            rows = [build_feature_array(lat, lon, w["temperature"], w["humidity"], w["wind"], month)
+                    for (lat, lon), w in live]
+            probs = self.model.predict_proba(np.array(rows, dtype=np.float32))[:, 1]
+            risks = [apply_snowy_region_filter(p[0], p[1], w["temperature"], float(q) * 100.0)
+                     for (p, w), q in zip(live, probs)]
+        return [{"lat": p[0], "lon": p[1], "risk": round(r, 2)} for (p, _), r in zip(live, risks)]
 
     def predict_batch(self, points: list[tuple[float, float]]) -> list[dict]:
         from ..weather.client import weather_client
 
-        weather_results = weather_client.fetch_batch(points)
-        default_w = {"temperature": 30, "humidity": 40, "wind": 5}
-
-        if self.is_v2:
-            rows = []
-            for i, (lat, lon) in enumerate(points):
-                w = weather_results[i] if i < len(weather_results) else default_w
-                rows.append({"lat": lat, "lon": lon, **w})
-            probs = self._predict_v2_rows(rows)
-            return [
-                {"lat": lat, "lon": lon, "risk": round(float(p) * 100.0, 2)}
-                for (lat, lon), p in zip(points, probs)
-            ]
-
-        month = datetime.now().month
-        results = []
-        for i, (lat, lon) in enumerate(points):
-            w = weather_results[i] if i < len(weather_results) else default_w
-            features = build_feature_array(lat, lon, w["temperature"], w["humidity"], w["wind"], month)
-            prob = float(self.model.predict_proba(np.array([features]))[0][1])
-            risk = apply_snowy_region_filter(lat, lon, w["temperature"], prob * 100.0)
-            results.append({"lat": lat, "lon": lon, "risk": round(risk, 2)})
-        return results
+        self._ensure_loaded()
+        return self._score_points(points, weather_client.fetch_batch(points))
 
     def predict_heatmap(self, resolution: float = 0.5) -> list[dict]:
         from ..weather.client import weather_client
@@ -229,67 +223,19 @@ class WildfirePredictor:
         chunk_size = int(os.environ.get("HEATMAP_WEATHER_CHUNK", "200"))
         pause_s = float(os.environ.get("HEATMAP_WEATHER_PAUSE_SECONDS", "30"))
         chunks = [grid[i : i + chunk_size] for i in range(0, len(grid), chunk_size)]
-        month = datetime.now().month
-        all_points = []
-        default_weather = {"temperature": 30, "humidity": 40, "wind": 5, "degraded": True}
-
-        def _fetch(c):
-            try:
-                return weather_client.fetch_batch(c)
-            except Exception:
-                return [default_weather] * len(c)
 
         import time as _time
 
-        weather_lists = []
-        for n, c in enumerate(chunks):
+        self._ensure_loaded()
+        scored = []
+        for n, chunk in enumerate(chunks):
             if n and pause_s > 0 and not weather_client.is_blocked():
                 _time.sleep(pause_s)
-            weather_lists.append(_fetch(c))
+            scored.extend(self._score_points(chunk, weather_client.fetch_batch(chunk)))
 
-        # Points scored with fallback weather are not real; callers read this to warn or keep older data.
-        n_fallback = sum(
-            1
-            for chunk, wl in zip(chunks, weather_lists)
-            for i in range(len(chunk))
-            if i >= len(wl) or wl[i].get("degraded")
-        )
-        self.last_heatmap_weather_degraded = n_fallback > 0
-        self.last_heatmap_fallback_points = n_fallback
-
-        for chunk, weather_list in zip(chunks, weather_lists):
-
-            if self.is_v2:
-                rows = []
-                for i, (lat, lon) in enumerate(chunk):
-                    w = weather_list[i] if i < len(weather_list) else default_weather
-                    rows.append({"lat": lat, "lon": lon, **w})
-                probs = self._predict_v2_rows(rows)
-                for (lat, lon), p in zip(chunk, probs):
-                    risk = float(p) * 100.0
-                    if risk > 0.5 and _is_on_land(lat, lon):
-                        all_points.append({"lat": lat, "lon": lon, "risk": round(risk, 2)})
-                continue
-
-            feature_rows = []
-            chunk_meta = []
-            for i, (lat, lon) in enumerate(chunk):
-                w = weather_list[i] if i < len(weather_list) else default_weather
-                features = build_feature_array(lat, lon, w["temperature"], w["humidity"], w["wind"], month)
-                feature_rows.append(features)
-                chunk_meta.append((lat, lon, w["temperature"]))
-
-            if not feature_rows:
-                continue
-
-            arr = np.array(feature_rows, dtype=np.float32)
-            probs = self.model.predict_proba(arr)[:, 1]
-            for i, (lat, lon, temp) in enumerate(chunk_meta):
-                risk = apply_snowy_region_filter(lat, lon, temp, float(probs[i]) * 100.0)
-                if risk > 0.5 and _is_on_land(lat, lon):
-                    all_points.append({"lat": lat, "lon": lon, "risk": round(risk, 2)})
-
-        return all_points
+        # Points without live weather are left out; callers read this to say the map is incomplete.
+        self.last_heatmap_missing_points = len(grid) - len(scored)
+        return [p for p in scored if p["risk"] > 0.5]
 
 
 predictor = WildfirePredictor()

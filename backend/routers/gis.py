@@ -23,7 +23,7 @@ def get_gis_map_data():
             """SELECT z.id, z.name, z.type, z.state, z.district, z.area_ha,
                       z.metadata, ST_AsGeoJSON(z.geom) as geojson
                FROM zones z
-               WHERE z.geom IS NOT NULL
+               WHERE z.geom IS NOT NULL AND z.metadata->>'real_source' IS NOT NULL
                ORDER BY z.type, z.name"""
         )
     except DatabaseUnavailable:

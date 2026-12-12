@@ -8,8 +8,17 @@ from ..config import config
 
 logger = logging.getLogger(__name__)
 
-# Used only when the weather API fails; "degraded" lets callers warn the user.
-_FALLBACK_WEATHER = {"temperature": 30, "humidity": 40, "wind": 5, "degraded": True}
+
+class WeatherUnavailable(Exception):
+    """No live weather. Callers must show "not available" - never substitute made-up values."""
+
+
+def _parse_current(current: dict) -> dict | None:
+    """Live readings for one location, or None when any of them is missing."""
+    values = [current.get(k) for k in ("temperature_2m", "relative_humidity_2m", "wind_speed_10m")]
+    if any(v is None for v in values):
+        return None
+    return dict(zip(("temperature", "humidity", "wind"), values))
 
 # After a failure, skip the API for a while instead of calling it again on every request.
 # 429 = Open-Meteo's request limit (free tier, per location: about 600/minute, 5,000/hour, 10,000/day);
@@ -47,64 +56,42 @@ class OpenMeteoClient:
             return
         with self._block_lock:
             self._blocked_until = max(self._blocked_until, time.monotonic() + seconds)
-        logger.warning("Weather API unavailable (%s); using fallback weather for %ss", status or type(exc).__name__, seconds)
+        logger.warning("Weather API unavailable (%s); no requests for %ss", status or type(exc).__name__, seconds)
 
-    def fetch_current(self, lat: float, lon: float) -> dict:
-        if self.is_blocked():
-            return dict(_FALLBACK_WEATHER)
+    def _get(self, lat: str, lon: str, timeout: float):
         params = {
             "latitude": lat,
             "longitude": lon,
             "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
+            "wind_speed_unit": "ms",  # the model is trained on m/s; the API default is km/h
         }
         try:
-            r = self._session.get(self.base_url, params=params, timeout=self.timeout)
+            r = self._session.get(self.base_url, params=params, timeout=timeout)
             r.raise_for_status()
-            data = r.json()
-            current = data.get("current", {})
-            return {
-                "temperature": current.get("temperature_2m", 30),
-                "humidity": current.get("relative_humidity_2m", 40),
-                "wind": current.get("wind_speed_10m", 5),
-            }
+            return r.json()
         except Exception as exc:
             self._note_failure(exc)
-            return dict(_FALLBACK_WEATHER)
+            raise WeatherUnavailable(str(exc)) from exc
 
-    def fetch_batch(self, points: list[tuple[float, float]]) -> list[dict]:
-        if not points:
-            return []
+    def fetch_current(self, lat: float, lon: float) -> dict:
         if self.is_blocked():
-            return [dict(_FALLBACK_WEATHER) for _ in points]
+            raise WeatherUnavailable("weather API is rate-limited or unreachable")
+        weather = _parse_current(self._get(lat, lon, self.timeout).get("current", {}))
+        if weather is None:
+            raise WeatherUnavailable("weather API returned no current readings")
+        return weather
 
-        lats = ",".join(str(p[0]) for p in points)
-        lons = ",".join(str(p[1]) for p in points)
-
-        params = {
-            "latitude": lats,
-            "longitude": lons,
-            "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
-        }
+    def fetch_batch(self, points: list[tuple[float, float]]) -> list[dict | None]:
+        """One entry per point; None where there is no live weather."""
+        if not points or self.is_blocked():
+            return [None] * len(points)
         try:
-            r = self._session.get(self.base_url, params=params, timeout=15)
-            r.raise_for_status()
-            data = r.json()
-        except Exception as exc:
-            self._note_failure(exc)
-            return [dict(_FALLBACK_WEATHER) for _ in points]
-
+            data = self._get(",".join(str(p[0]) for p in points), ",".join(str(p[1]) for p in points), 15)
+        except WeatherUnavailable:
+            return [None] * len(points)
         locations = data if isinstance(data, list) else [data]
-        results = []
-
-        for i, loc in enumerate(locations):
-            current = loc.get("current", {})
-            results.append({
-                "temperature": current.get("temperature_2m", 30),
-                "humidity": current.get("relative_humidity_2m", 40),
-                "wind": current.get("wind_speed_10m", 5),
-            })
-
-        return results
+        results = [_parse_current(loc.get("current", {})) for loc in locations]
+        return results + [None] * (len(points) - len(results))
 
 
 weather_client = OpenMeteoClient()

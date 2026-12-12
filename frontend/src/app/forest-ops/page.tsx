@@ -57,13 +57,6 @@ const ZONE_LEGEND = [
   { type: "eco_sensitive_zone" as const },
 ];
 
-const REGION_ADMIN: Record<string, { division: string; ranges: string[]; beats: string; compartments: string; area_ha: string }> = {
-  corbett: { division: "Corbett Tiger Reserve", ranges: ["Dhikala", "Bijrani", "Jhirna", "Dhela", "Sonanadi"], beats: "47 beats across 5 ranges", compartments: "122 compartments", area_ha: "1,31,800 ha" },
-  similipal: { division: "Similipal Tiger Reserve, Baripada", ranges: ["Baripada", "Khadgarh", "Pithabata", "Nawana", "Jashipur"], beats: "64 beats across 5 ranges", compartments: "241 compartments", area_ha: "2,75,000 ha" },
-  jyotikuchi: { division: "Kamrup Forest Division", ranges: ["Jyotikuchi Range"], beats: "8 beats", compartments: "22 compartments", area_ha: "8,500 ha" },
-  laisong: { division: "Dima Hasao Forest Division", ranges: ["Haflong Range", "Laisong Range"], beats: "18 beats across 2 ranges", compartments: "56 compartments", area_ha: "45,000 ha" },
-};
-
 const STATUS_CONFIG = {
   active: { color: "#DC2626", bg: "bg-red-950/60", ring: "ring-red-800/60", label: "Active" },
   watch: { color: "#F59E0B", bg: "bg-amber-950/60", ring: "ring-amber-800/60", label: "Watch" },
@@ -122,7 +115,6 @@ export default function ForestOpsPage() {
   const { data: analysis, isLoading: analysisLoading, error: analysisError, refetch: refetchAnalysis } = useRegionAnalysis(activeRegion);
 
   const region = getRegion(activeRegion);
-  const admin = REGION_ADMIN[activeRegion];
   const alertedZones = alertSummary.filter((z) => z.status !== "safe");
 
   const handleMapClick = useCallback((lat: number, lon: number) => {
@@ -270,36 +262,6 @@ export default function ForestOpsPage() {
                         <p className="mt-3 text-[10px] text-slate-600 leading-relaxed">Alerts inside Core Zones are classified critical. Buffer alerts are high priority. Eco-Sensitive alerts are elevated.</p>
                       </div>
 
-                      {admin && (
-                        <div className="pt-4 border-t border-slate-800/80">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-3 flex items-center gap-1.5">
-                            <BarChart3 className="h-3 w-3" /> Administrative Data
-                          </p>
-                          <div className="space-y-2">
-                            <div className="rounded-lg bg-slate-800/50 px-3 py-2.5">
-                              <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-0.5">Division</p>
-                              <p className="text-[12px] text-slate-200 font-medium">{admin.division}</p>
-                            </div>
-                            <div className="rounded-lg bg-slate-800/50 px-3 py-2.5">
-                              <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Ranges</p>
-                              <div className="flex flex-wrap gap-1">
-                                {admin.ranges.map((r) => (
-                                  <span key={r} className="rounded-full bg-emerald-900/60 px-2 py-0.5 text-[10px] text-emerald-300 font-medium">{r}</span>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="rounded-lg bg-slate-800/50 px-3 py-2.5"><p className="text-[10px] text-slate-500 mb-0.5">Beats</p><p className="text-[11px] text-slate-300">{admin.beats}</p></div>
-                              <div className="rounded-lg bg-slate-800/50 px-3 py-2.5"><p className="text-[10px] text-slate-500 mb-0.5">Total Area</p><p className="text-[11px] text-slate-300">{admin.area_ha}</p></div>
-                            </div>
-                            <div className="rounded-lg bg-slate-800/50 px-3 py-2.5"><p className="text-[10px] text-slate-500 mb-0.5">Compartments</p><p className="text-[12px] text-slate-300">{admin.compartments}</p></div>
-                          </div>
-                          <div className="mt-3 rounded-lg bg-blue-950/50 ring-1 ring-blue-800/40 px-3 py-2.5">
-                            <div className="flex items-center gap-2 mb-1.5"><Navigation2 className="h-3 w-3 text-blue-400" /><p className="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Spatial Query</p></div>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">Point-in-polygon checks classify detection coordinates against Core, Buffer, and Eco-Sensitive zones in real time.</p>
-                          </div>
-                        </div>
-                      )}
                     </motion.div>
                   )}
 
@@ -419,7 +381,7 @@ export default function ForestOpsPage() {
                       {analysisError && <ErrorState message={(analysisError as Error).message} onRetry={() => refetchAnalysis()} />}
                       {analysis && (
                         <div className="space-y-4">
-                          <RiskCard label={analysis.risk.label} probability={analysis.risk.probability} confidence={analysis.risk.confidence} />
+                          <RiskCard label={analysis.risk.label} probability={analysis.risk.probability} />
                           <WeatherPanel weather={analysis.weather} />
                           <FeatureImportance items={analysis.feature_importance} />
                           <PredictionExplanation text={analysis.explanation} />
@@ -467,7 +429,7 @@ export default function ForestOpsPage() {
           <Trees className="h-4 w-4 text-emerald-400" />
           <div>
             <p className="text-[13px] font-bold text-white leading-tight">{region?.name}</p>
-            <p className="text-[10px] text-slate-400">{region?.state} &middot; {region?.forest_type}</p>
+            <p className="text-[10px] text-slate-400">{region?.state} &middot; {region?.boundary_type}</p>
           </div>
         </motion.div>
 
@@ -547,8 +509,8 @@ export default function ForestOpsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-2.5">Region Overview</p>
                 <div className="space-y-2">
                   {[
-                    { label: "Forest Type", value: region?.forest_type },
-                    { label: "Fire Season", value: region?.fire_season },
+                    { label: "Boundary", value: region?.boundary_type },
+                    { label: "Peak Fire Months", value: region?.fire_season },
                     { label: "Elevation", value: region?.elevation },
                     { label: "Area", value: `${region?.area_sq_km} km\u00B2` },
                   ].map(({ label, value }) => (

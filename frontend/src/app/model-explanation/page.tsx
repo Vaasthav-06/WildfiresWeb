@@ -6,18 +6,10 @@ import { Trophy, BarChart4, Activity, Layers, Settings, Database, Brain, FlaskCo
 import { api } from "@/lib/constants";
 import { ApiError, fetchJson } from "@/lib/fetchJson";
 
-const BENCHMARKS = [
-  { model: "XGBoost", accuracy: 0.9014, precision: 0.8595, recall: 0.9607, f1: 0.9073, roc: 0.9611, selected: true },
-  { model: "LightGBM", accuracy: 0.9001, precision: 0.8801, recall: 0.9274, f1: 0.9031, roc: 0.9585, selected: false },
-  { model: "Random Forest", accuracy: 0.8908, precision: 0.9028, recall: 0.8769, f1: 0.8897, roc: 0.9584, selected: false },
-  { model: "CatBoost", accuracy: 0.8976, precision: 0.8744, recall: 0.9296, f1: 0.9012, roc: 0.9560, selected: false },
-  { model: "Logistic Regression", accuracy: 0.8258, precision: 0.8036, recall: 0.8645, f1: 0.8329, roc: 0.8968, selected: false },
-] as const;
-
-type B = typeof BENCHMARKS[number];
+type B = { model: string; accuracy: number; precision: number; recall: number; f1: number; roc: number; selected: boolean };
 type MK = "accuracy" | "precision" | "recall" | "f1" | "roc";
 function gm(b: B, k: MK) { return b[k]; }
-function best(k: MK) { return Math.max(...BENCHMARKS.map((b) => b[k])); }
+function best(list: B[], k: MK) { return Math.max(...list.map((b) => b[k])); }
 const METRIC_LABELS: { key: MK; label: string; fmt: (v: number) => string }[] = [
   { key: "accuracy", label: "Accuracy", fmt: (v) => (v * 100).toFixed(2) + "%" },
   { key: "precision", label: "Precision", fmt: (v) => (v * 100).toFixed(2) + "%" },
@@ -27,7 +19,6 @@ const METRIC_LABELS: { key: MK; label: string; fmt: (v: number) => string }[] = 
 ];
 
 const TABS = ["Champion Model", "RAG Metrics", "Research Archive", "Feature Intelligence", "Pipeline", "Experiments", "Explainability"] as const;
-const xgb = BENCHMARKS[0];
 
 type ModelData = Record<string, unknown>;
 
@@ -55,6 +46,8 @@ export default function ModelMetrics() {
   );
   if (!data) return <div className="flex h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" /></div>;
 
+  const BENCHMARKS = (data.benchmarks as B[] | undefined) ?? [];
+  const xgb = BENCHMARKS.find((b) => b.selected);
   const metrics = data.metrics as Record<string, number> | null;
   const features = data.features as Array<Record<string, string>> | null;
   const pipeline = data.pipeline as Array<{ stage: string; desc: string }> | null;
@@ -88,7 +81,7 @@ export default function ModelMetrics() {
           <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
 
             {/* CHAMPION MODEL */}
-            {tab === "Champion Model" && (
+            {tab === "Champion Model" && xgb && (
               <div className="space-y-8">
                 {/* KPI cards */}
                 <div className="grid gap-4 sm:grid-cols-5">
@@ -126,7 +119,7 @@ export default function ModelMetrics() {
                             <td className="px-5 py-3.5"><div className="flex items-center gap-2"><span className={`font-semibold ${b.selected ? "text-blue-700" : "text-slate-700"}`}>{b.model}</span>{b.selected && <CheckCircle2 className="h-3.5 w-3.5 text-blue-600" />}</div></td>
                             {METRIC_LABELS.map((m) => {
                               const v = gm(b, m.key);
-                              const isBest = v === best(m.key);
+                              const isBest = v === best(BENCHMARKS, m.key);
                               return <td key={m.key} className={`px-5 py-3.5 text-right font-mono tabular-nums ${b.selected ? "font-semibold text-blue-700" : "text-slate-600"} ${isBest ? "font-bold" : ""}`}>{m.fmt(v)}</td>;
                             })}
                           </tr>
@@ -215,7 +208,7 @@ export default function ModelMetrics() {
                         </div>
                       ))}
                     </div>
-                    <div className="mt-3 text-[11px] text-slate-400">Date: {exp.date as string}</div>
+                    <div className="mt-3 text-[11px] text-slate-400">Test set: {exp.test_set as string}</div>
                   </div>
                 ))}
               </div>
@@ -256,7 +249,7 @@ export default function ModelMetrics() {
                   <div className="rounded-2xl border border-slate-200 bg-white p-5">
                     <Zap className="h-5 w-5 text-blue-600 mb-2" />
                     <p className="text-[14px] font-semibold text-slate-800">Feature Attribution</p>
-                    <p className="mt-1 text-[12px] text-slate-500">VPD, temperature, and humidity are the strongest predictors of wildfire risk.</p>
+                    <p className="mt-1 text-[12px] text-slate-500">{featureImp?.length ? `Strongest inputs of the served model: ${featureImp.slice(0, 3).map((f) => f.label as string).join(", ")}.` : "Not available: the model is not loaded."}</p>
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white p-5">
                     <Search className="h-5 w-5 text-blue-600 mb-2" />

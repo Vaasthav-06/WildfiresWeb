@@ -1,0 +1,60 @@
+{
+  "source": "results/v2/tables/model_comparison_2024_2025.csv",
+  "test_set": "2024-2025 hold-out, 510,308 samples (V2 study domain)",
+  "benchmarks": [
+    {
+      "model": "XGBoost",
+      "accuracy": 0.8309648290836122,
+      "precision": 0.7811750839060253,
+      "recall": 0.919503515523958,
+      "f1": 0.8447136762137932,
+      "roc": 0.9109144575740846,
+      "selected": true
+    },
+    {
+      "model": "Forward Stack",
+      "accuracy": 0.8335515022300258,
+      "precision": 0.7854943241284921,
+      "recall": 0.9177163595318906,
+      "f1": 0.8464730740450206,
+      "roc": 0.9132367242730248,
+      "selected": false
+    },
+    {
+      "model": "Random Forest",
+      "accuracy": 0.8313881028712072,
+      "precision": 0.7827888590119195,
+      "recall": 0.9173166009547176,
+      "f1": 0.8447302032994201,
+      "roc": 0.911508407241244,
+      "selected": false
+    },
+    {
+      "model": "LightGBM",
+      "accuracy": 0.830651292944653,
+      "precision": 0.7834664982226015,
+      "recall": 0.9138794610313772,
+      "f1": 0.8436629400484822,
+      "roc": 0.9104300391536496,
+      "selected": false
+    },
+    {
+      "model": "CatBoost",
+      "accuracy": 0.8232714360739005,
+      "precision": 0.7664986591709476,
+      "recall": 0.9297875008818204,
+      "f1": 0.8402837793803041,
+      "roc": 0.9051697910127965,
+      "selected": false
+    },
+    {
+      "model": "Logistic Regression",
+      "accuracy": 0.7575307461376267,
+      "precision": 0.6856141282548148,
+      "recall": 0.9512568879970528,
+      "f1": 0.7968803351456413,
+      "roc": 0.8107205623526945,
+      "selected": false
+    }
+  ]
+}

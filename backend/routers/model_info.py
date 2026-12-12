@@ -30,28 +30,24 @@ def model_info():
     ]
 
     pipeline = [
-        {"stage": "Weather Fetching", "desc": "Open-Meteo API fetches temperature, humidity, wind speed at prediction coordinates"},
-        {"stage": "Feature Engineering", "desc": "Compute month_sin/month_cos, VPD composite, fetch EVI and land cover from datasets"},
-        {"stage": "Preprocessing", "desc": "Scale features, handle missing values with fallback constants (EVI fallback: 0.35)"},
-        {"stage": "XGBoost Inference", "desc": "Trained XGBoost ensemble produces probability of fire detection"},
-        {"stage": "Post-processing", "desc": "Apply snowy region filter (cold high-altitude areas forced to 0% risk)"},
+        {"stage": "Weather Fetching", "desc": "Open-Meteo gives live temperature, humidity and wind speed at the point"},
+        {"stage": "Feature Engineering", "desc": "Month (sine/cosine), VPD, VPD x wind, plus EVI and elevation from the nearest grid cell"},
+        {"stage": "XGBoost Inference", "desc": "The trained model gives the probability of a fire detection"},
         {"stage": "Risk Mapping", "desc": "Probability mapped to risk tiers (Low/Moderate/High/Very High/Extreme)"},
     ]
 
     model_files = list(ENGINE_DIR.glob("*.pkl")) + list(ENGINE_DIR.glob("models/*.pkl")) + list(ENGINE_DIR.glob("models/v2/*.pkl"))
     has_model = len(model_files) > 0
 
-    # Metrics
-    metrics_available, metrics = False, {}
-    metrics_dir = ENGINE_DIR / "outputs" / "model_evaluation"
-    if metrics_dir.exists():
-        for mf in metrics_dir.glob("*.json"):
-            try:
-                data = json.loads(mf.read_text())
-                metrics.update(data)
-                metrics_available = True
-            except Exception:
-                pass
+    # Test-set results of the research run, and importances read from the served model itself
+    saved = {}
+    metrics_file = ENGINE_DIR / "data" / "v2" / "model_metrics.json"
+    if metrics_file.exists():
+        saved = json.loads(metrics_file.read_text(encoding="utf-8"))
+    benchmarks = saved.get("benchmarks", [])
+    served = next((b for b in benchmarks if b["selected"]), None)
+    metrics = {k: served[k] for k in ("accuracy", "precision", "recall", "f1", "roc")} if served else None
+    metrics_available = served is not None
 
     # SHAP
     shap_available = False
@@ -89,24 +85,26 @@ def model_info():
             except Exception:
                 pass
 
-    # Experiments
-    experiments = []
-    if metrics_available:
-        experiments.append({
-            "id": "exp_001", "name": "XGBoost v1 (Production)", "date": "2026-07-06",
-            "metrics": metrics, "model_type": "XGBoost",
-            "features": ["lat", "lon", "month_sin", "month_cos", "temp", "humidity", "wind"],
-            "status": "production",
-        })
+    experiments = [
+        {"name": b["model"], "test_set": saved.get("test_set", ""), "status": "served" if b["selected"] else "compared",
+         "metrics": {k: round(b[k], 4) for k in ("accuracy", "f1", "roc")}}
+        for b in benchmarks
+    ]
 
-    # Feature importance (simple from model structure)
     feature_importance = []
-    weight_map = {"vpd": 0.22, "temp": 0.18, "humidity": 0.16, "wind": 0.12, "evi": 0.10,
-                  "vpd_wind": 0.08, "elevation_m": 0.05, "month_sin": 0.03, "month_cos": 0.03}
-    for f in features:
-        score = weight_map.get(f["name"], 0.01)
-        feature_importance.append({**f, "importance": round(score, 3)})
-    feature_importance.sort(key=lambda x: x["importance"], reverse=True)
+    try:
+        from wildfire_engine.inference.predictor import predictor
+        model = predictor.model
+        names = predictor._bundle["features"]
+        total = float(sum(model.feature_importances_))
+        labels = {f["name"]: f for f in features}
+        feature_importance = sorted(
+            ({**labels.get(n, {"name": n, "label": n, "category": ""}), "importance": round(float(v) / total, 3)}
+             for n, v in zip(names, model.feature_importances_)),
+            key=lambda x: x["importance"], reverse=True)
+        features = [labels.get(n, {"name": n, "label": n, "category": ""}) for n in names]
+    except Exception:
+        pass  # no model loaded: the page shows no importances
 
     # Research archive
     research = []
@@ -129,7 +127,9 @@ def model_info():
         "algorithm": "XGBoost (Gradient Boosted Trees)",
         "framework": "scikit-learn / XGBoost",
         "target": "Binary classification — fire detected (yes/no)",
-        "version": "1.0.0",
+        "version": "V2",
+        "benchmarks": benchmarks,
+        "test_set": saved.get("test_set", ""),
         "model_loaded": has_model,
         "model_path": str(engine_config.default_model_path),
         "features": features,
@@ -146,7 +146,7 @@ def model_info():
             "cv_folds": engine_config.cv_folds,
         },
         "metrics_available": metrics_available,
-        "metrics": metrics if metrics_available else None,
+        "metrics": metrics,
         "shap_available": shap_available,
         "has_model_file": has_model,
         "rag_stats": rag_stats,

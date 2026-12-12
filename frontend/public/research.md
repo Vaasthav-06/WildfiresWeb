@@ -4,17 +4,13 @@ Wildfires are becoming a serious environmental and economic problem across India
 
 Most existing systems only tell us about a fire after it's already started (like satellite hotspot detection), but what forest departments actually need is something that can warn them in advance — ideally a day or more before ignition — so they can move resources and act preventively instead of just reacting.
 
-In this paper, we build a machine learning model that tries to predict next-day wildfire occurrence across India. To do this, we pulled together eight years (2018–2025) of data from multiple sources: fire detections from **NASA FIRMS** (VIIRS S-NPP, Collection 2), weather data from **ERA5**, vegetation health info from **MODIS**, and static terrain/land-cover data from SRTM and ESA WorldCover.
+In this work, we build a machine learning model that estimates wildfire occurrence across India. We combine eight years (2018-2025) of data: fire detections from **NASA FIRMS** (VIIRS S-NPP), weather from **ERA5**, vegetation from **MODIS** and elevation from **SRTM**.
 
-Altogether this gave us close to 9.4 million labeled data points across space and time. Instead of randomly splitting the data, we trained only on 2018–2024 and tested purely on 2025 data the model had never seen — this is a much more honest test of how the model would actually perform in the real world.
+This gives 1,870,690 labelled samples, half fire and half matched non-fire. We split them strictly by time: training on 2018-2022, model selection and calibration on 2023, and a single final test on 2024-2025 data the models had never seen.
 
-We also used something we're calling date-conditional negative sampling: basically, for every real fire event, we pick a "non-fire" example from the same date and same general weather conditions, so the model is forced to actually learn what separates fire-prone conditions from non-fire conditions, rather than just learning seasonal patterns.
+We compared Logistic Regression, Random Forest, LightGBM, CatBoost, XGBoost and a stacked combination. The dashboard serves the XGBoost model, which reaches a ROC-AUC of 91.09% and a recall of 91.95% on the 2024-2025 test set.
 
-We tried five different models — Logistic Regression, Random Forest, LightGBM, CatBoost, and XGBoost — and compared them under this strict setup. XGBoost came out on top, hitting 90.14% accuracy and 93.07% recall on actual fire events, clearly beating the linear baseline. This shows that when you give a gradient-boosted model good physics-based features, it can genuinely tell fire-prone conditions apart from safe ones.
-
-On top of the prediction model, we also added a SHAP-based explanation layer that turns feature importance scores into plain-language explanations, plus an interactive map dashboard so people can actually visualize daily risk without needing to be data scientists.
-
-**Keywords** — Wildfire Prediction, Machine Learning, XGBoost, NASA FIRMS, SHAP Explainability, India, Remote Sensing, Gradient Boosting
+**Keywords**: Wildfire Prediction, Machine Learning, XGBoost, NASA FIRMS, India, Remote Sensing, Gradient Boosting
 
 ---
 
@@ -34,121 +30,90 @@ Fire prediction has been studied using both physical models and data-driven appr
 
 On the machine learning side, researchers have applied Random Forests, Support Vector Machines, and neural networks to fire prediction with varying success. Most prior work uses random train-test splits, which can give overly optimistic results because fires are strongly seasonal — a model that learns seasonal patterns can look good on a random split without actually understanding fire dynamics.
 
-Relatively few studies have tackled India specifically. The ones that do typically focus on a single state or forest type. We believe this is the first attempt to build a single model that works across the entire Indian landmass.
+Relatively few studies have tackled India specifically. The ones that do typically focus on a single state or forest type. 
 
 ## IV. METHODOLOGY
 
-Our approach has three main components:
-
-1. **Data Integration**: We combine fire occurrence labels with weather, vegetation, and terrain data to create a comprehensive feature set for every 0.1° grid cell across India for every day from 2018 to 2025.
-
-2. **Model Training**: We train multiple gradient boosting models using a temporal split (train on 2018–2024, test on 2025) with date-conditional negative sampling to prevent the model from learning seasonal shortcuts.
-
-3. **Deployment**: The trained model is served via a FastAPI backend and integrated with an interactive Leaflet-based dashboard that shows daily fire risk predictions as a heatmap overlay on OpenStreetMap.
+1. **Data integration**: fire labels are joined with weather, vegetation and elevation on a 0.1 degree grid.
+2. **Model training**: a strict time split with date-matched negative sampling.
+3. **Dashboard**: the XGBoost model is served by a FastAPI backend with live weather from Open-Meteo.
 
 ## V. DATASET
 
-### Data Sources
-
 | Source | Variables | Resolution | Period |
 |--------|-----------|------------|--------|
-| NASA FIRMS VIIRS | Fire detections (binary) | 375m | 2018–2025 |
-| ERA5 Reanalysis | Temperature, humidity, wind, VPD | 0.25° | 2018–2025 |
-| MODIS MOD13A3 | EVI (vegetation index) | 1km monthly | 2018–2025 |
-| SRTM | Elevation | 30m | Static |
-| ESA WorldCover | Land cover (11 classes) | 10m | 2020 |
+| NASA FIRMS VIIRS S-NPP | Fire detections | 375 m | 2018-2025 |
+| ERA5 reanalysis | Temperature, humidity, wind (previous day, 12 UTC) | 0.25 deg | 2018-2025 |
+| MODIS MOD13A3 | EVI (previous month) | 1 km monthly | 2018-2025 |
+| SRTM | Elevation | resampled to the grid | Static |
 
-### Target Variable
+**Target**: whether a grid cell had a VIIRS detection (nominal or high confidence, at least 1 MW) on a given day.
 
-The target variable is binary: whether a fire was detected in a given grid cell on a given day. A grid cell is labeled positive if at least one VIIRS fire detection with confidence ≥ "nominal" falls within its boundaries.
+**Negative sampling**: for each fire sample, a non-fire cell from the same date is drawn, excluding cells next to any detection.
 
-### Negative Sampling Strategy
+## VI. FEATURES
 
-Instead of using all non-fire examples (which would create massive class imbalance), we use date-conditional negative sampling. For each positive example on a given date, we randomly sample a negative example from the same date at a location with similar weather conditions but no fire detection.
+The served model uses 9 inputs: month (sine and cosine), temperature, relative humidity, wind speed, vapour pressure deficit (VPD), VPD x wind, EVI and elevation.
 
-## VI. FEATURE ENGINEERING
+## VII. MODELS
 
-We engineered 21 features spanning four categories:
-
-**Weather Features** (4): Temperature (°C), relative humidity (%), wind speed (m/s), and vapor pressure deficit (VPD in kPa). VPD is computed from temperature and humidity and measures the atmospheric demand for moisture.
-
-**Temporal Features** (2): Month encoded as sin and cos to capture seasonal cyclicality without losing the circular nature of months.
-
-**Vegetation Features** (2): Enhanced Vegetation Index (EVI) as a measure of vegetation health and greenness, plus a VPD × Wind interaction term that captures the combined drying and oxygen-supplying effect.
-
-**Static Features** (13): Elevation from SRTM and 11 land cover proportions from ESA WorldCover (tree cover, shrubland, grassland, cropland, built-up, sparse vegetation, snow/ice, permanent water, herbaceous wetland, mangroves, moss/lichen).
-
-## VII. MODEL ARCHITECTURE
-
-We selected XGBoost (eXtreme Gradient Boosting) as our final model after comparing it against four alternatives:
+Test set 2024-2025, 510,308 samples (V2 study domain):
 
 | Model | Accuracy | Precision | Recall | F1 Score | ROC-AUC |
 |-------|----------|-----------|--------|----------|---------|
-| XGBoost | 90.14% | 85.95% | 96.07% | 90.73% | 96.11% |
-| LightGBM | 90.01% | 88.01% | 92.74% | 90.31% | 95.85% |
-| CatBoost | 89.76% | 87.44% | 92.96% | 90.12% | 95.60% |
-| Random Forest | 89.08% | 90.28% | 87.69% | 88.97% | 95.84% |
-| Logistic Regression | 82.58% | 80.36% | 86.45% | 83.29% | 89.68% |
+| Forward Stack | 83.36% | 78.55% | 91.77% | 84.65% | 91.32% |
+| Random Forest | 83.14% | 78.28% | 91.73% | 84.47% | 91.15% |
+| XGBoost (served) | 83.10% | 78.12% | 91.95% | 84.47% | 91.09% |
+| LightGBM | 83.07% | 78.35% | 91.39% | 84.37% | 91.04% |
+| CatBoost | 82.33% | 76.65% | 92.98% | 84.03% | 90.52% |
+| Logistic Regression | 75.75% | 68.56% | 95.13% | 79.69% | 81.07% |
 
-XGBoost hyperparameters: 100 estimators, max depth 5, learning rate 0.1, subsample 0.8, colsample_bytree 0.8, eval_metric logloss.
+XGBoost settings: 300 trees, maximum depth 6, learning rate 0.1, subsample 0.8, column sample 0.8.
 
 ## VIII. TRAINING PROCEDURE
 
-**Temporal Split**: Training on 2018–2024 data (7 years), testing exclusively on 2025 data (1 year). This is stricter than random splitting because the model must generalize to weather patterns and fire regimes it has never seen.
+| Stage | Period | Samples |
+|-------|--------|---------|
+| Training | Feb 2018 - Dec 2022 | 1,111,276 |
+| Validation (model selection) | Jan - Sep 2023 | 193,792 |
+| Calibration and thresholds | Oct - Dec 2023 | 55,314 |
+| Untouched test | 2024 - 2025 | 510,308 |
 
-**Cross-Validation**: 5-fold stratified cross-validation within the training set for hyperparameter tuning.
+## IX. RESULTS
 
-**Class Imbalance**: Date-conditional negative sampling produces approximately balanced training batches. We also experimented with SMOTE oversampling and class weights; the sampling approach gave the best results.
+### Feature importance of the served model
 
-**Hardware**: Training was performed on a standard workstation with 16GB RAM and an 8-core CPU. Training time for XGBoost on the full dataset was approximately 45 minutes.
+Elevation 30.6%, temperature 27.1%, humidity 10.8%, EVI 9.3%, month (sine) 6.1%, month (cosine) 5.4%, VPD 4.2%, VPD x wind 4.1%, wind 2.4%.
 
-## IX. EXPERIMENTAL RESULTS
+### Transfer to unseen regions
 
-XGBoost achieved the highest overall performance with ROC-AUC of 96.11% and recall of 96.07%. The high recall is particularly important for a wildfire early warning system — false negatives (missed fires) are far more costly than false positives.
+Each region was left out of training and then tested. Performance varies a lot, so scores should not be assumed to hold equally everywhere.
 
-### Feature Importance
-
-The top contributing features by SHAP importance were:
-
-1. **VPD** (22.1%) — Atmospheric demand for moisture is the single strongest predictor
-2. **Temperature** (18.3%) — Higher temperatures drive evaporation and fuel drying
-3. **Humidity** (15.7%) — Low humidity directly correlates with fire ignition probability
-4. **Wind Speed** (11.8%) — Wind spreads fire and supplies oxygen
-5. **EVI** (9.5%) — Vegetation health indicates fuel availability
-6. **VPD × Wind** (7.6%) — Interaction term captures compound drying effects
-
-### Geographic Performance
-
-The model performs consistently across all Indian forest regions. Performance is strongest in central India's dry deciduous forests (where fire patterns are most regular) and weakest in the humid Western Ghats (where fires are rarer and more stochastic).
+| Region left out | ROC-AUC |
+|-----------------|---------|
+| Western Himalaya | 85.51% |
+| Indo-Gangetic Plains | 79.67% |
+| Peninsular Coast and Ghats | 78.46% |
+| Rajasthan Arid | 72.16% |
+| Central Dry Deciduous | 62.35% |
+| North-East Moist | 53.33% |
 
 ## X. EVALUATION
 
-### Metrics
-
-| Metric | Value |
+| Metric (XGBoost, 2024-2025) | Value |
 |--------|-------|
-| ROC-AUC | 0.9611 |
-| Accuracy | 0.9014 |
-| Precision | 0.8595 |
-| Recall | 0.9607 |
-| F1 Score | 0.9073 |
-| Brier Score | 0.0388 |
+| ROC-AUC | 0.9109 |
+| Accuracy | 0.8310 |
+| Precision | 0.7812 |
+| Recall | 0.9195 |
+| F1 Score | 0.8447 |
+| Brier Score | 0.1168 |
 
-### Calibration
-
-The model's predicted probabilities are well-calibrated (Brier Score 0.0388), meaning the probability scores can be interpreted directly as fire risk percentages. This is important for the dashboard, where users see risk displayed as a percentage.
+The test set is balanced (half fire, half non-fire). Real fires are much rarer, so a risk percentage is a score for ranking places, not the true chance of a fire.
 
 ## XI. EXPLAINABILITY
 
-We use SHAP (SHapley Additive exPlanations) to explain individual predictions. For any location in India, the system can show exactly which features contributed most to the fire risk estimate — and in which direction.
-
-For example, a high-risk prediction in central India during April might show:
-- VPD: +15% (increased risk due to high atmospheric demand)
-- Temperature: +12% (elevated temperatures)
-- Humidity: +8% (low moisture)
-- EVI: -3% (healthy vegetation slightly reduces risk)
-
-This transparency is crucial for building trust with forest department users who need to understand why the system is flagging certain areas.
+The region analysis page lists the live weather readings behind each score in plain language. These are descriptions of the conditions, not per-prediction model attributions.
 
 ## XII. LIMITATIONS
 
@@ -160,7 +125,7 @@ Several limitations should be acknowledged:
 
 3. **Data Gaps**: The land cover data is from 2020 and does not capture recent land-use changes. MODIS EVI has gaps during heavy monsoon cloud cover.
 
-4. **Temporal Scope**: Trained on 7 years of data, the model may not capture multi-decadal climate trends or rare extreme events.
+4. **Temporal Scope**: Trained on 5 years of data, the model may not capture multi-decadal climate trends or rare extreme events.
 
 5. **Island Territories**: Andaman & Nicobar and Lakshadweep are not included in the current prediction grid.
 
@@ -176,9 +141,7 @@ Several directions for improvement are planned:
 
 ## XIV. CONCLUSION
 
-We presented a machine learning system for predicting next-day wildfire occurrence across India using XGBoost trained on 9.4 million data points spanning 2018–2025. The model achieves 96.11% ROC-AUC and 96.07% recall under a strict temporal validation scheme, demonstrating that gradient-boosted models with physics-based features can effectively distinguish fire-prone conditions from safe ones.
-
-The system is deployed as a production dashboard with an interactive map, daily risk heatmaps, NASA FIRMS active fire overlays, and SHAP-based explanations — making advanced wildfire prediction accessible to forest managers, researchers, and policymakers.
+We presented an XGBoost model for wildfire occurrence across India, trained on data from 2018-2022 and tested on 2024-2025, where it reaches 91.09% ROC-AUC and 91.95% recall. Transfer to some unseen regions is much weaker, which is the main open problem.
 
 ---
 

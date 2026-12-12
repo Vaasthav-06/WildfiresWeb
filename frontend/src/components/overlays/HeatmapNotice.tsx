@@ -3,15 +3,15 @@
 import { AlertTriangle } from "lucide-react";
 import { useHeatmap } from "@/hooks/useHeatmap";
 
-// Warns when the heatmap was not built from the model with live weather, so its values are estimates.
+// Says why the heatmap is empty or incomplete. Nothing is estimated in its place.
 export default function HeatmapNotice() {
   const { data, isError } = useHeatmap();
 
   let message: string | null = null;
   if (isError) message = "Could not load the fire risk heatmap. Check that the server is running.";
-  else if (data?.weather_degraded) message = "Live weather is unavailable, so heatmap risk values are estimates.";
-  else if (data?.source === "pending") message = "The fire risk heatmap is still loading; showing a rough estimate for now.";
-  else if (data?.source === "synthetic") message = "The prediction model is unavailable; the heatmap shows a rough estimate.";
+  else if (data?.source === "pending") message = "The fire risk heatmap is still being built.";
+  else if (data?.source === "unavailable") message = "The heatmap is not available: no live weather right now.";
+  else if (data?.missing_points) message = `${data.missing_points} map points have no live weather and are left blank.`;
 
   if (!message) return null;
   return (

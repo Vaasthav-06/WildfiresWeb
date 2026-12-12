@@ -1,0 +1,121 @@
+{
+  "corbett": {
+    "name": "Jim Corbett National Park",
+    "state": "Uttarakhand",
+    "official_boundary": true,
+    "source": "OpenStreetMap relation 16831555 (downloaded 2026-12-12)",
+    "area_sq_km": 648.8,
+    "elevation_min_m": 264,
+    "elevation_max_m": 1159,
+    "fires": {
+      "detections": 1009,
+      "peak_months": [
+        3,
+        4,
+        5
+      ],
+      "years": "2018-2025"
+    },
+    "bounds": [
+      78.6708,
+      29.429,
+      79.0879,
+      29.6883
+    ]
+  },
+  "similipal": {
+    "name": "Simlipal National Park",
+    "state": "Odisha",
+    "official_boundary": true,
+    "source": "OpenStreetMap relation 19289292 (downloaded 2026-12-12)",
+    "area_sq_km": 834.4,
+    "elevation_min_m": 147,
+    "elevation_max_m": 1181,
+    "fires": {
+      "detections": 1337,
+      "peak_months": [
+        2,
+        3,
+        4
+      ],
+      "years": "2018-2025"
+    },
+    "bounds": [
+      86.1942,
+      21.5858,
+      86.5654,
+      22.0237
+    ]
+  },
+  "jyotikuchi": {
+    "name": "Jyotikuchi study area",
+    "state": "Assam",
+    "official_boundary": false,
+    "source": "Approximate study rectangle - not an official boundary (none in OpenStreetMap)",
+    "area_sq_km": 587.0,
+    "elevation_min_m": 38,
+    "elevation_max_m": 519,
+    "fires": {
+      "detections": 561,
+      "peak_months": [
+        2,
+        3,
+        4
+      ],
+      "years": "2018-2025"
+    },
+    "bounds": [
+      91.65,
+      26.05,
+      91.88,
+      26.28
+    ]
+  },
+  "laisong": {
+    "name": "Laisong study area",
+    "state": "Assam",
+    "official_boundary": false,
+    "source": "Approximate study rectangle - not an official boundary (none in OpenStreetMap)",
+    "area_sq_km": 445.1,
+    "elevation_min_m": 67,
+    "elevation_max_m": 263,
+    "fires": {
+      "detections": 263,
+      "peak_months": [
+        2,
+        3,
+        4
+      ],
+      "years": "2018-2025"
+    },
+    "bounds": [
+      92.81,
+      25.75,
+      93.01,
+      25.95
+    ]
+  },
+  "kukrail": {
+    "name": "Kukrail study area",
+    "state": "Uttar Pradesh",
+    "official_boundary": false,
+    "source": "Approximate study rectangle - not an official boundary (none in OpenStreetMap)",
+    "area_sq_km": 54.0,
+    "elevation_min_m": 106,
+    "elevation_max_m": 139,
+    "fires": {
+      "detections": 2,
+      "peak_months": [
+        11,
+        12
+      ],
+      "years": "2020-2024"
+    },
+    "bounds": [
+      80.95,
+      26.87,
+      81.02,
+      26.94
+    ]
+  }
+}

@@ -1,22 +1,265 @@
 [
-  {"id":"humidity_001","title":"Humidity","category":"Weather","keywords":["humidity","moisture","dry","air","relative humidity"],"content":"Low relative humidity removes moisture from vegetation, creating fuel that ignites easily. Humidity below 30% significantly increases wildfire probability. Each 10% drop in humidity approximately doubles fire spread rate."},
-  {"id":"temp_001","title":"Temperature","category":"Weather","keywords":["temperature","heat","hot","degrees"],"content":"High temperatures dry out vegetation and soil. Temperatures above 35°C create extreme fire danger. Sustained heat waves compound risk by reducing fuel moisture over consecutive days."},
-  {"id":"wind_001","title":"Wind Speed","category":"Weather","keywords":["wind","speed","breeze","gust","airflow"],"content":"Wind provides oxygen to fires and carries embers ahead of the flame front. Wind speeds above 15 m/s can cause explosive fire growth. Wind direction determines spread pattern."},
-  {"id":"vpd_001","title":"Vapor Pressure Deficit","category":"Weather","keywords":["vpd","vapor","pressure","deficit","atmospheric demand"],"content":"Vapor Pressure Deficit (VPD) measures atmospheric drying power. VPD above 3 kPa indicates severe atmospheric demand for moisture from vegetation. VPD is a stronger predictor of fire activity than temperature or humidity alone."},
-  {"id":"evi_001","title":"Vegetation Health","category":"Vegetation","keywords":["evi","vegetation","index","green","health"],"content":"Enhanced Vegetation Index (EVI) measures vegetation health and density from satellite imagery. Low EVI values indicate stressed or sparse vegetation. Areas with declining EVI are more susceptible to fire."},
-  {"id":"risk_001","title":"Wildfire Risk Levels","category":"Risk","keywords":["risk","level","danger","probability","forecast"],"content":"Wildfire risk is classified into five levels: Low (0-20%), Moderate (20-40%), High (40-65%), Very High (65-85%), and Extreme (85-100%). Risk is calculated using machine learning models trained on historical fire data, weather patterns, and vegetation conditions."},
-  {"id":"spread_001","title":"Fire Spread Mechanism","category":"Science","keywords":["spread","propagation","ignition","fuel","fire behavior"],"content":"Wildfire spreads through three mechanisms: surface fire (burns ground-level vegetation), crown fire (spreads through tree canopies), and spotting (wind-carried embers ignite new fires ahead). Spread rate depends on wind speed, slope, and fuel moisture."},
-  {"id":"prevention_001","title":"Wildfire Prevention","category":"Prevention","keywords":["prevention","safety","control","protect","avoid"],"content":"Key prevention measures include: maintaining firebreaks around settlements, clearing dry vegetation within 30 meters of structures, avoiding open burning during high-risk periods, reporting smoke immediately, and following local fire restrictions."},
-  {"id":"corbett_001","title":"Jim Corbett National Park","category":"Forest","keywords":["corbett","uttarakhand","himalayan","tiger","park"],"content":"Jim Corbett National Park in Uttarakhand spans 520 km² of Himalayan foothills. It contains sal forests, grasslands, and riverine habitats. The park experiences seasonal fires during pre-monsoon months (March-June) when dry conditions prevail."},
-  {"id":"kanha_001","title":"Kanha Tiger Reserve","category":"Forest","keywords":["kanha","madhya pradesh","central","tiger","sal"],"content":"Kanha Tiger Reserve in Madhya Pradesh covers 940 km² of central Indian sal and mixed deciduous forests. Fire season typically runs from February to May. The reserve uses controlled burning as a management tool to reduce fuel loads."},
-  {"id":"periyar_001","title":"Periyar Tiger Reserve","category":"Forest","keywords":["periyar","kerala","western ghats","tiger","evergreen"],"content":"Periyar Tiger Reserve in Kerala spans 925 km² in the Western Ghats. Its tropical evergreen and semi-evergreen forests have high moisture content year-round, resulting in lower natural fire frequency compared to dry deciduous forests."},
-  {"id":"similipal_001","title":"Similipal Biosphere Reserve","category":"Forest","keywords":["similipal","odisha","biosphere","eastern","deciduous"],"content":"Similipal Biosphere Reserve in Odisha covers 2,750 km² of eastern Indian moist deciduous and dry deciduous forests. It forms part of the Eastern Ghats and experiences moderate fire activity during the dry season from January to April."},
-  {"id":"kaziranga_001","title":"Kaziranga National Park","category":"Forest","keywords":["kaziranga","assam","northeast","rhino","grassland"],"content":"Kaziranga National Park in Assam spans 430 km² of Brahmaputra floodplain. Its tall grasslands and wetlands burn periodically as a natural ecological process. Managed burns help maintain grassland habitat for rhinos and other wildlife."},
-  {"id":"emergency_001","title":"Emergency Response","category":"Emergency","keywords":["emergency","response","evacuation","safety","action"],"content":"During a wildfire: call emergency services immediately. Move away from the fire perpendicular to wind direction. Seek shelter in cleared areas or water bodies. Do not attempt to outrun a fire uphill. Close all windows and doors if sheltering indoors."},
-  {"id":"model_001","title":"Prediction Model","category":"Model","keywords":["model","ml","machine learning","prediction","xgboost","algorithm"],"content":"The wildfire prediction model uses XGBoost trained on 21 features including weather data (temp, humidity, wind, VPD), vegetation indices (EVI), land cover types, elevation, and seasonal patterns. The model outputs a probability score between 0-100% for any location in India."},
-  {"id":"shap_001","title":"SHAP Explanations","category":"Model","keywords":["shap","explanation","feature","importance","contribution"],"content":"SHAP (SHapley Additive exPlanations) values explain which factors contributed most to each prediction. Positive SHAP values increase fire risk, negative values decrease it. Key features typically include VPD, temperature, humidity, and vegetation indices."},
-  {"id":"seasonal_001","title":"Seasonal Patterns","category":"Climate","keywords":["season","monsoon","summer","winter","pattern","month"],"content":"India's fire season peaks during March-May (pre-monsoon) when vegetation is driest. The monsoon (June-September) suppresses fire activity. Post-monsoon (October-November) and winter (December-February) see moderate fire activity, especially in southern and central regions."},
-  {"id":"climate_001","title":"Climate Change Impact","category":"Climate","keywords":["climate","change","global","warming","impact"],"content":"Climate change is extending fire seasons globally. Rising temperatures and altered precipitation patterns increase the frequency and intensity of extreme fire weather. India has observed a lengthening of its fire season by 2-3 weeks over recent decades."},
-  {"id":"landcover_001","title":"Land Cover Types","category":"Vegetation","keywords":["land","cover","forest","grassland","cropland","built"],"content":"Different land cover types have varying fire susceptibility: dry deciduous forests and grasslands are most fire-prone, tropical evergreen forests are least prone, and cropland fires are often agricultural burns. The model uses 11 land cover categories as prediction features."},
-  {"id":"faq_001","title":"FAQ - How to use dashboard","category":"FAQ","keywords":["how","use","dashboard","guide","help","start"],"content":"To use the dashboard: click any point on the map while Predict mode is active to see wildfire risk. Use the layers panel to toggle heatmap visibility. Select protected reserves from the left panel to zoom to specific areas. Toggle Active Fires to see real-time NASA FIRMS detections."}
+  {
+    "id": "humidity_001",
+    "title": "Humidity",
+    "category": "Weather",
+    "keywords": [
+      "humidity",
+      "moisture",
+      "dry",
+      "air",
+      "relative humidity"
+    ],
+    "content": "Low relative humidity removes moisture from vegetation, creating fuel that ignites easily. The drier the air, the higher the wildfire danger."
+  },
+  {
+    "id": "temp_001",
+    "title": "Temperature",
+    "category": "Weather",
+    "keywords": [
+      "temperature",
+      "heat",
+      "hot",
+      "degrees"
+    ],
+    "content": "High temperatures dry out vegetation and soil. Sustained heat over several days lowers fuel moisture further."
+  },
+  {
+    "id": "wind_001",
+    "title": "Wind Speed",
+    "category": "Weather",
+    "keywords": [
+      "wind",
+      "speed",
+      "breeze",
+      "gust",
+      "airflow"
+    ],
+    "content": "Wind supplies oxygen to fires and carries embers ahead of the flame front. Stronger wind spreads fire faster, and its direction shapes the spread pattern."
+  },
+  {
+    "id": "vpd_001",
+    "title": "Vapor Pressure Deficit",
+    "category": "Weather",
+    "keywords": [
+      "vpd",
+      "vapor",
+      "pressure",
+      "deficit",
+      "atmospheric demand"
+    ],
+    "content": "Vapor Pressure Deficit (VPD) measures the drying power of the air. A higher VPD means vegetation loses moisture faster."
+  },
+  {
+    "id": "evi_001",
+    "title": "Vegetation Health",
+    "category": "Vegetation",
+    "keywords": [
+      "evi",
+      "vegetation",
+      "index",
+      "green",
+      "health"
+    ],
+    "content": "Enhanced Vegetation Index (EVI) measures vegetation health and density from satellite imagery. Low EVI values indicate stressed or sparse vegetation. Areas with declining EVI are more susceptible to fire."
+  },
+  {
+    "id": "risk_001",
+    "title": "Wildfire Risk Levels",
+    "category": "Risk",
+    "keywords": [
+      "risk",
+      "level",
+      "danger",
+      "probability",
+      "forecast"
+    ],
+    "content": "Wildfire risk is classified into five levels: Low (0-20%), Moderate (20-40%), High (40-65%), Very High (65-85%), and Extreme (85-100%). Risk is calculated using machine learning models trained on historical fire data, weather patterns, and vegetation conditions."
+  },
+  {
+    "id": "spread_001",
+    "title": "Fire Spread Mechanism",
+    "category": "Science",
+    "keywords": [
+      "spread",
+      "propagation",
+      "ignition",
+      "fuel",
+      "fire behavior"
+    ],
+    "content": "Wildfire spreads through three mechanisms: surface fire (burns ground-level vegetation), crown fire (spreads through tree canopies), and spotting (wind-carried embers ignite new fires ahead). Spread rate depends on wind speed, slope, and fuel moisture."
+  },
+  {
+    "id": "prevention_001",
+    "title": "Wildfire Prevention",
+    "category": "Prevention",
+    "keywords": [
+      "prevention",
+      "safety",
+      "control",
+      "protect",
+      "avoid"
+    ],
+    "content": "Key prevention measures: keep firebreaks around settlements, clear dry vegetation near buildings, avoid open burning in high-risk periods, report smoke immediately and follow local fire restrictions."
+  },
+  {
+    "id": "corbett_001",
+    "title": "Jim Corbett National Park",
+    "category": "Forest",
+    "keywords": [
+      "corbett",
+      "uttarakhand",
+      "himalayan",
+      "tiger",
+      "park"
+    ],
+    "content": "Jim Corbett National Park is in Uttarakhand. Its OpenStreetMap boundary covers about 649 km². In FIRMS satellite data for 2018-2025, March to May had the most fire detections inside it."
+  },
+  {
+    "id": "kanha_001",
+    "title": "Kanha Tiger Reserve",
+    "category": "Forest",
+    "keywords": [
+      "kanha",
+      "madhya pradesh",
+      "central",
+      "tiger",
+      "sal"
+    ],
+    "content": "Kanha Tiger Reserve is in Madhya Pradesh, with central Indian sal and mixed deciduous forests."
+  },
+  {
+    "id": "periyar_001",
+    "title": "Periyar Tiger Reserve",
+    "category": "Forest",
+    "keywords": [
+      "periyar",
+      "kerala",
+      "western ghats",
+      "tiger",
+      "evergreen"
+    ],
+    "content": "Periyar Tiger Reserve is in Kerala, in the Western Ghats. It has tropical evergreen and semi-evergreen forests, which generally hold more moisture than dry deciduous forests."
+  },
+  {
+    "id": "similipal_001",
+    "title": "Similipal Biosphere Reserve",
+    "category": "Forest",
+    "keywords": [
+      "similipal",
+      "odisha",
+      "biosphere",
+      "eastern",
+      "deciduous"
+    ],
+    "content": "Simlipal National Park is in Odisha. Its OpenStreetMap boundary covers about 834 km². In FIRMS satellite data for 2018-2025, February to April had the most fire detections inside it."
+  },
+  {
+    "id": "kaziranga_001",
+    "title": "Kaziranga National Park",
+    "category": "Forest",
+    "keywords": [
+      "kaziranga",
+      "assam",
+      "northeast",
+      "rhino",
+      "grassland"
+    ],
+    "content": "Kaziranga National Park is in Assam, on the Brahmaputra floodplain, with tall grasslands and wetlands."
+  },
+  {
+    "id": "emergency_001",
+    "title": "Emergency Response",
+    "category": "Emergency",
+    "keywords": [
+      "emergency",
+      "response",
+      "evacuation",
+      "safety",
+      "action"
+    ],
+    "content": "During a wildfire: call emergency services immediately. Move away from the fire perpendicular to wind direction. Seek shelter in cleared areas or water bodies. Do not attempt to outrun a fire uphill. Close all windows and doors if sheltering indoors."
+  },
+  {
+    "id": "model_001",
+    "title": "Prediction Model",
+    "category": "Model",
+    "keywords": [
+      "model",
+      "ml",
+      "machine learning",
+      "prediction",
+      "xgboost",
+      "algorithm"
+    ],
+    "content": "The dashboard uses an XGBoost model with 9 inputs: month (two values), temperature, humidity, wind, vapour pressure deficit, VPD times wind, vegetation index (EVI) and elevation. On 2024-2025 test data it scored 91.1% ROC-AUC and 83.1% accuracy. Its output is a risk score from 0 to 100, not the true chance of a fire."
+  },
+  {
+    "id": "shap_001",
+    "title": "SHAP Explanations",
+    "category": "Model",
+    "keywords": [
+      "shap",
+      "explanation",
+      "feature",
+      "importance",
+      "contribution"
+    ],
+    "content": "The Model Metrics page shows how much each input matters to the model overall. Elevation and temperature rank highest. The app does not compute an explanation for each individual prediction."
+  },
+  {
+    "id": "seasonal_001",
+    "title": "Seasonal Patterns",
+    "category": "Climate",
+    "keywords": [
+      "season",
+      "monsoon",
+      "summer",
+      "winter",
+      "pattern",
+      "month"
+    ],
+    "content": "In NASA FIRMS data for India, 2018 to October 2025, March (28% of detections) and April (22%) were the busiest months. July to September had under 1% each."
+  },
+  {
+    "id": "climate_001",
+    "title": "Climate Change Impact",
+    "category": "Climate",
+    "keywords": [
+      "climate",
+      "change",
+      "global",
+      "warming",
+      "impact"
+    ],
+    "content": "Rising temperatures and changing rainfall can lengthen fire seasons and make extreme fire weather more frequent."
+  },
+  {
+    "id": "landcover_001",
+    "title": "Land Cover Types",
+    "category": "Vegetation",
+    "keywords": [
+      "land",
+      "cover",
+      "forest",
+      "grassland",
+      "cropland",
+      "built"
+    ],
+    "content": "Land cover affects fire risk: dry deciduous forests and grasslands burn more easily than evergreen forests, and many cropland fires are agricultural burns. The served model does not use land cover as an input."
+  },
+  {
+    "id": "faq_001",
+    "title": "FAQ - How to use dashboard",
+    "category": "FAQ",
+    "keywords": [
+      "how",
+      "use",
+      "dashboard",
+      "guide",
+      "help",
+      "start"
+    ],
+    "content": "To use the dashboard: click any point on the map while Predict mode is active to see wildfire risk. Use the layers panel to toggle heatmap visibility. Select protected reserves from the left panel to zoom to specific areas. Toggle Active Fires to see real-time NASA FIRMS detections."
+  }
 ]

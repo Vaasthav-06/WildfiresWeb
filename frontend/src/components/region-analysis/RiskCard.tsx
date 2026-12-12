@@ -1,7 +1,7 @@
 "use client";
 
 import { m as motion } from "framer-motion";
-import { Shield, TrendingUp } from "lucide-react";
+import { Shield } from "lucide-react";
 
 const RISK_CONFIG = {
   Low: { color: "#16A34A", bg: "bg-emerald-50", text: "text-emerald-700", ring: "ring-emerald-200" },
@@ -14,10 +14,9 @@ const RISK_CONFIG = {
 interface Props {
   label: string;
   probability: number;
-  confidence: number;
 }
 
-export default function RiskCard({ label, probability, confidence }: Props) {
+export default function RiskCard({ label, probability }: Props) {
   const cfg = RISK_CONFIG[label as keyof typeof RISK_CONFIG] || RISK_CONFIG.Low;
 
   return (
@@ -54,15 +53,6 @@ export default function RiskCard({ label, probability, confidence }: Props) {
         />
       </div>
 
-      <div className="flex items-center justify-between">
-        <span className="text-[12px] text-slate-500">Confidence</span>
-        <div className="flex items-center gap-1.5">
-          <TrendingUp className="h-3 w-3 text-slate-400" />
-          <span className="text-[12px] font-bold tabular-nums text-slate-700">
-            {(confidence * 100).toFixed(0)}%
-          </span>
-        </div>
-      </div>
     </motion.div>
   );
 }

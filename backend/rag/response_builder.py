@@ -34,10 +34,10 @@ def _action_recommendations(risk: float) -> str:
     if risk < 40:
         return "Increase awareness. Review fire safety plans. Ensure firebreaks are maintained."
     if risk < 65:
-        return "Alert local authorities. Increase patrol frequency. Prepare evacuation routes. Restrict open burning within 5 km."
+        return "Alert local authorities. Increase patrol frequency. Prepare evacuation routes. Restrict open burning nearby."
     if risk < 85:
         return "Issue public warnings. Deploy fire response teams. Clear firebreaks immediately. Restrict public access to forest areas. Prepare evacuation centers."
-    return "CRITICAL: Declare emergency. Evacuate at-risk populations within 20 km. Deploy all available firefighting resources. Request aerial support. Establish incident command. Ban all open fires within 50 km."
+    return "CRITICAL: Declare emergency. Evacuate at-risk populations. Deploy all available firefighting resources. Request aerial support. Establish incident command. Ban all open fires in the area."
 
 
 def _find_highest_risk_point(points: list[dict]) -> dict | None:
@@ -51,14 +51,13 @@ def _fetch_prediction(lat: float, lon: float) -> dict:
         from wildfire_engine.inference import predictor
         return predictor.predict(lat, lon)
     except Exception:
-        from backend.routers.predict import _synthetic_predict
-        return _synthetic_predict(lat, lon)
+        return {}  # no live data: the reply says the prediction could not be fetched
 
 
 def _fetch_heatmap() -> dict:
     try:
-        from backend.routers.heatmap import _heatmap_cache
-        return {"points": _heatmap_cache}
+        from backend.routers.heatmap import current_points
+        return {"points": current_points()[0]}
     except Exception:
         return {"points": []}
 
