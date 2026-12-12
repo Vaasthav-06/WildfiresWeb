@@ -1,543 +1,627 @@
-"""Local, reproducible multi-index forest-change analysis with RF classification.
+"""Forest-change (encroachment) analysis for the case-study reserves.
 
-The service accepts the annual 5-band index GeoTIFFs exported by
-``scripts/download_indices_free.py`` (bands: NDVI, EVI, NBR, NDMI, BSI) and:
+Input: yearly Sentinel-2 L2A composites saved as 5-band GeoTIFFs (NDVI, EVI, NBR, NDMI, BSI;
+median of all cloud-masked images of the calendar year, 20 m; see scripts/imagery/download_indices_free.py).
 
- 1. Reads both the "before" and "after" composites in parallel.
- 2. Computes all five Δ-index change maps.
- 3. Applies a conservative multi-signal forest-loss baseline to identify
-    candidate change polygons.
- 4. Trains (or loads a cached) Random Forest classifier from WorldCover
-    reference labels and classifies both composites.
- 5. Applies the change-class rule set to produce a per-pixel change map.
- 6. Returns area statistics per land-cover class and per change class.
+For a pair of years the analysis:
+  1. reads only the reserve boundary plus a 1 km ring around it,
+  2. classifies land cover in both years with the region's Random Forest (trained on ESA WorldCover labels),
+  3. labels each pixel with a change class using land-cover transitions and index changes,
+  4. groups changed pixels into patches (8-connected, at least MIN_PATCH_HA) with exact pixel areas,
+  5. caches the result and the class maps on disk, so the same pair loads instantly next time.
 
-Accuracy assessment is intentionally withheld until labelled validation
-samples are provided (see accuracy_note in the response).
+No value is estimated or filled in: pixels without a clear image in either year are left out and counted.
 """
 from __future__ import annotations
 
-import concurrent.futures
+import hashlib
+import json
+import logging
+import math
 import threading
-from dataclasses import dataclass
-from io import BytesIO
+import time
+from collections import OrderedDict
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from scipy import ndimage
 
-from backend.services.rf_classifier import (
-    CLASS_NAMES,
-    CHANGE_CLASSES,
-    CHANGE_PALETTE as RF_CHANGE_PALETTE,
-    LC_PALETTE as RF_LC_PALETTE,
-    change_classify,
-    predict,
-    train_or_load,
-)
+from backend.services.rf_classifier import CLASS_NAMES, train_or_load
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGERY_DIR = ROOT / "data" / "imagery"
+BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
+CACHE_DIR = ROOT / "data" / "cache" / "encroachment"
+ALGO_VERSION = "4"  # bump when the method changes; old cache entries are then ignored
 
-# Thread-local rasterio import avoidance for module-level
-_lock = threading.Lock()
+INDICES = ("ndvi", "evi", "nbr", "ndmi", "bsi")
+RING_M = 1000          # width of the ring around the boundary that is also analysed
+MIN_PATCH_HA = 0.5     # smallest patch reported (about 12 Sentinel-2 pixels of 20 m)
+SIMPLIFY_DEG = 0.0001  # polygon simplification (about 10 m, half a pixel)
 
-# ── Change / LC colour palettes for the response (hex) ───────────────────────
-CHANGE_CLASS_COLORS = {
-    "No significant change":      "#94A3B8",
-    "Forest degradation":          "#F97316",
-    "Deforestation/clearing":      "#DC2626",
-    "New agriculture":             "#EAB308",
-    "New settlement/construction": "#7C3AED",
-    "Burn disturbance":            "#7F1D1D",
+# A pixel "agrees" with a loss when an index moves past these limits (before -> after).
+# BSI (bare soil) rises when vegetation is removed, the others fall.
+LOSS_SIGNALS = {"ndvi": 0.10, "evi": 0.08, "nbr": 0.10, "ndmi": 0.08, "bsi": 0.05}
+
+LC_COLORS = {
+    "Forest": "#15803D", "Agriculture": "#EAB308", "Settlement/construction": "#B91C1C",
+    "Bare soil": "#A16207", "Water": "#2563EB", "Other vegetation": "#86EFAC",
 }
-LC_CLASS_COLORS = {
-    "Forest":                  "#22863A",
-    "Agriculture":             "#F59E0B",
-    "Settlement/construction": "#92400E",
-    "Bare soil":               "#D97706",
-    "Water":                   "#3B82F6",
-    "Other vegetation":        "#86EFAC",
-}
+FOREST, AGRI, BUILT, BARE, WATER, OTHER_VEG = range(6)
+
+# Change classes: (key, label, colour, counts as forest loss)
+CHANGE_CLASSES = [
+    ("none", "No significant change", "#94A3B8", False),
+    ("degradation", "Forest degradation", "#F97316", True),
+    ("clearing", "Forest cleared", "#DC2626", True),
+    ("agriculture", "Forest to farmland", "#EAB308", True),
+    ("built", "New built-up area", "#A21CAF", True),
+    ("burn", "Burn scar", "#7F1D1D", True),
+    ("regrowth", "Vegetation regrowth", "#16A34A", False),
+]
+NODATA = 255
 
 
 class ImageryUnavailable(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
-class RasterPair:
-    before: Path
-    after: Path
+# ── Files ────────────────────────────────────────────────────────────────────────
+
+_raster_index: tuple[float, dict[str, dict[int, Path]]] | None = None
+_index_lock = threading.Lock()
 
 
-# ── Utility ───────────────────────────────────────────────────────────────────
+def _rasters() -> dict[str, dict[int, Path]]:
+    """{region: {year: path}} for every *_<year>_indices.tif, refreshed at most once a minute."""
+    global _raster_index
+    with _index_lock:
+        if _raster_index and time.monotonic() - _raster_index[0] < 60:
+            return _raster_index[1]
+        found: dict[str, dict[int, Path]] = {}
+        for p in IMAGERY_DIR.rglob("*_indices.tif"):
+            parts = p.stem.split("_")
+            if len(parts) >= 3 and parts[-2].isdigit() and len(parts[-2]) == 4:
+                found.setdefault("_".join(parts[:-2]).lower(), {})[int(parts[-2])] = p
+        _raster_index = (time.monotonic(), found)
+        return found
 
-def available_years(region: str) -> list[int]:
-    years: set[int] = set()
-    for path in IMAGERY_DIR.rglob("*.tif"):
-        if region.lower() in path.as_posix().lower():
-            years.update(
-                int(part)
-                for part in path.stem.lower().replace("-", "_").split("_")
-                if part.isdigit() and len(part) == 4
-            )
-    return sorted(years)
+
+def _raster(region: str, year: int) -> Path:
+    path = _rasters().get(region, {}).get(year)
+    if path is None:
+        raise ImageryUnavailable(f"No satellite composite for {region} in {year}.")
+    return path
 
 
-def _find_raster(region: str, year: int) -> Path:
-    matches = [
-        p for p in IMAGERY_DIR.rglob("*.tif")
-        if region.lower() in p.as_posix().lower()
-        and str(year) in p.stem
-        and not p.stem.startswith(".")
+def _boundary(region: str) -> dict:
+    path = BOUNDARY_DIR / f"{region}_boundary.geojson"
+    if not path.exists():
+        raise ImageryUnavailable(f"No boundary file for {region}.")
+    return json.loads(path.read_text("utf-8"))["features"][0]
+
+
+def _to_local_m(lat0: float):
+    k = math.cos(math.radians(lat0))
+    fwd = lambda x, y, z=None: (np.asarray(x) * 111_320 * k, np.asarray(y) * 110_574)  # noqa: E731
+    inv = lambda x, y, z=None: (np.asarray(x) / (111_320 * k), np.asarray(y) / 110_574)  # noqa: E731
+    return fwd, inv
+
+
+def _geometries(region: str):
+    """(reserve polygon, reserve + ring polygon, reserve area in ha) in lon/lat."""
+    from shapely.geometry import shape
+    from shapely.ops import transform
+
+    geom = shape(_boundary(region)["geometry"])
+    fwd, inv = _to_local_m(geom.centroid.y)
+    local = transform(fwd, geom)
+    ring = transform(inv, local.buffer(RING_M))
+    return geom, ring, local.area / 10_000
+
+
+def _year_info(region: str, year: int) -> dict:
+    path = _raster(region, year)
+    exported = datetime.fromtimestamp(path.stat().st_mtime).date()
+    complete = exported > date(year, 12, 31)
+    return {
+        "year": year,
+        "period": f"1 Jan {year} - {'31 Dec' if complete else exported.strftime('%d %b')} {year}",
+        "complete_year": complete,
+        "exported": exported.isoformat(),
+    }
+
+
+def regions() -> list[dict]:
+    """Reserves that have a boundary and at least two yearly composites."""
+    out = []
+    for region, years in sorted(_rasters().items()):
+        if len(years) < 2:
+            continue
+        try:
+            feat = _boundary(region)
+            geom, _, area_ha = _geometries(region)
+        except Exception as e:  # missing or broken boundary: skip the region
+            logger.warning("encroachment: skipping %s (%s)", region, e)
+            continue
+        p = feat.get("properties", {})
+        minx, miny, maxx, maxy = geom.bounds
+        out.append({
+            "id": region,
+            "name": p.get("name", region.title()),
+            "state": p.get("state"),
+            "official_boundary": p.get("type") == "boundary",
+            "boundary_source": p.get("description"),
+            "area_ha": round(area_ha, 1),
+            "bbox": [round(v, 5) for v in (minx, miny, maxx, maxy)],
+            "years": [_year_info(region, y) for y in sorted(years)],
+        })
+    return out
+
+
+def method() -> dict:
+    return {
+        "imagery": "Sentinel-2 Level-2A surface reflectance, 20 m pixels",
+        "composite": ("For each year, the per-pixel median of every image of the calendar year after removing "
+                      "cloud, cloud-shadow, cirrus and snow pixels (scene classes 3, 8, 9, 10, 11 and QA60 cloud bits)."),
+        "indices": {
+            "ndvi": "NDVI, greenness: (NIR - Red) / (NIR + Red)",
+            "evi": "EVI, greenness that stays sensitive in dense canopy",
+            "nbr": "NBR, burn and disturbance: (NIR - SWIR2) / (NIR + SWIR2)",
+            "ndmi": "NDMI, leaf moisture: (NIR - SWIR1) / (NIR + SWIR1)",
+            "bsi": "BSI, bare soil: rises when ground is exposed",
+        },
+        "land_cover": ("Random Forest per region (200 trees) trained on ESA WorldCover 2021 (v200) labels sampled "
+                       "inside the study area, applied to both years."),
+        "change_rules": [
+            "New built-up area: settlement in the later year, not before, with bare soil up or greenness down.",
+            "Forest cleared: forest before, not forest or farmland after, NDVI down by at least 0.20.",
+            "Forest to farmland: forest before, farmland after, NDVI down by at least 0.15.",
+            "Burn scar: vegetated before (NDVI at least 0.3), NBR down by at least 0.20.",
+            "Forest degradation: still forest, NDVI down by at least 0.10.",
+            "Vegetation regrowth: not forest before, forest after, NDVI up by at least 0.15.",
+        ],
+        "signal_agreement": ("How many of 5 indices show a loss: NDVI -0.10, EVI -0.08, NBR -0.10, NDMI -0.08, "
+                             "BSI +0.05. A patch with 4-5 agreeing signals is 'high', 3 'medium', 0-2 'low'."),
+        "min_patch_ha": MIN_PATCH_HA,
+        "ring_m": RING_M,
+        "limits": ("Changes are candidates for checking, not confirmed encroachment. Yearly medians smooth out "
+                   "seasons but crops, fallow land, floods or a dry year can still look like loss. No field "
+                   "accuracy is reported because no field-checked samples exist yet."),
+    }
+
+
+# ── Reading ──────────────────────────────────────────────────────────────────────
+
+def _read_window(path: Path, bounds: tuple[float, float, float, float], ref=None):
+    """Read all 5 bands for the bounds as float32. Returns (bands, transform, crs, shape)."""
+    import rasterio
+    from rasterio.windows import from_bounds
+
+    with rasterio.open(path) as src:
+        if ref is None:
+            f = from_bounds(*bounds, transform=src.transform)
+            c0, r0 = math.floor(f.col_off), math.floor(f.row_off)
+            c1, r1 = math.ceil(f.col_off + f.width), math.ceil(f.row_off + f.height)
+            c0, r0, c1, r1 = max(0, c0), max(0, r0), min(src.width, c1), min(src.height, r1)
+            win = rasterio.windows.Window(c0, r0, max(0, c1 - c0), max(0, r1 - r0))
+            data = src.read(window=win, out_dtype="float32")
+            return data, src.window_transform(win), src.crs
+        # Second year: read onto the exact grid of the first one.
+        transform, crs, shape = ref
+        if src.transform.a == transform.a and src.transform.e == transform.e and src.crs == crs:
+            col = round((transform.c - src.transform.c) / src.transform.a)
+            row = round((transform.f - src.transform.f) / src.transform.e)
+            win = rasterio.windows.Window(col, row, shape[1], shape[0])
+            data = src.read(window=win, out_dtype="float32", boundless=True, fill_value=np.nan)
+            return data, transform, crs
+        from rasterio.warp import Resampling, reproject
+        out = np.full((src.count, *shape), np.nan, dtype=np.float32)
+        for b in range(src.count):
+            reproject(rasterio.band(src, b + 1), out[b], dst_transform=transform, dst_crs=crs,
+                      resampling=Resampling.bilinear, dst_nodata=np.nan)
+        return out, transform, crs
+
+
+def _pixel_area_ha(transform, height: int) -> np.ndarray:
+    """(H, 1) area of one pixel per row, in hectares (latitude-dependent)."""
+    lat = transform.f + (np.arange(height) + 0.5) * transform.e
+    return (abs(transform.a) * 111_320 * np.cos(np.radians(lat)) * abs(transform.e) * 110_574 / 10_000)[:, None]
+
+
+# ── Classification ───────────────────────────────────────────────────────────────
+
+_models: OrderedDict[str, Any] = OrderedDict()
+_models_lock = threading.Lock()
+
+
+def _model(region: str, bands: np.ndarray):
+    with _models_lock:
+        if region in _models:
+            _models.move_to_end(region)
+            return _models[region]
+    clf = train_or_load(region, bands)
+    with _models_lock:
+        _models[region] = clf
+        while len(_models) > 2:
+            _models.popitem(last=False)
+    return clf
+
+
+def _classify(clf, bands: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Land-cover class per pixel (NODATA outside mask)."""
+    out = np.full(mask.shape, NODATA, dtype=np.uint8)
+    X = bands[:, mask].T
+    if X.size:
+        preds = np.empty(X.shape[0], dtype=np.uint8)
+        step = 400_000
+        for i in range(0, X.shape[0], step):
+            preds[i:i + step] = clf.predict(X[i:i + step]).astype(np.uint8)
+        out[mask] = preds
+    return out
+
+
+def _change_map(lcb, lca, before, after, valid) -> tuple[np.ndarray, np.ndarray]:
+    """(change class per pixel, number of agreeing loss signals 0-5)."""
+    drop = {k: before[i] - after[i] for i, k in enumerate(INDICES)}
+    loss = {k: (-v if k == "bsi" else v) for k, v in drop.items()}  # positive = towards loss
+    agree = sum((loss[k] >= t).astype(np.uint8) for k, t in LOSS_SIGNALS.items())
+
+    out = np.zeros(valid.shape, dtype=np.uint8)
+    was_forest, now_forest = lcb == FOREST, lca == FOREST
+    rules = [  # lowest priority first; later rules overwrite earlier ones
+        (6, ~was_forest & now_forest & (loss["ndvi"] <= -0.15)),
+        (1, was_forest & now_forest & (loss["ndvi"] >= 0.10)),
+        (5, (before[0] >= 0.3) & (loss["nbr"] >= 0.20)),
+        (3, was_forest & (lca == AGRI) & (loss["ndvi"] >= 0.15)),
+        (2, was_forest & ~now_forest & (lca != AGRI) & (lca != WATER) & (loss["ndvi"] >= 0.20)),
+        (4, (lcb != BUILT) & (lca == BUILT) & ((loss["bsi"] >= 0.05) | (loss["ndvi"] >= 0.10))),
     ]
-    if not matches:
-        raise ImageryUnavailable(f"No local GeoTIFF found for {region} in {year}.")
-    return sorted(
-        matches,
-        key=lambda p: ("indices" not in p.stem.lower(), len(p.as_posix())),
-    )[0]
+    for cls, m in rules:
+        out[m] = cls
+    out[~valid] = NODATA
+    return out, np.where(valid, agree, 0).astype(np.uint8)
 
 
-def _normalised_difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    denom = a + b
-    return np.divide(
-        a - b, denom,
-        out=np.full(a.shape, np.nan, dtype=np.float32),
-        where=np.abs(denom) > 1e-6,
-    )
+# ── Patches ──────────────────────────────────────────────────────────────────────
+
+def _confidence(agreement: float) -> str:
+    return "high" if agreement >= 3.5 else "medium" if agreement >= 2.5 else "low"
 
 
-# ── Raster reading ────────────────────────────────────────────────────────────
+def _patches(change, agree, inside, px_ha, lcb, lca, before, after, transform) -> list[dict]:
+    from rasterio.features import shapes
+    from shapely.geometry import MultiPolygon, mapping, shape
 
-def _is_derived(path: Path, count: int) -> bool:
-    """True if the TIF contains pre-computed index bands (NDVI, EVI, …)."""
-    return "indices" in path.stem.lower() or count == 5
-
-
-def _read_indices_from_bands(bands: np.ndarray) -> dict[str, np.ndarray]:
-    """Calculate indices from raw reflectance bands (B2/B4/B8/B11/B12 order)."""
-    if bands.shape[0] < 6:
-        raise ImageryUnavailable(
-            "GeoTIFF has fewer than 6 bands. "
-            "Re-export with the current downloader (blue,green,red,NIR,SWIR1,SWIR2)."
-        )
-    blue, _green, red, nir, swir1, swir2 = bands[:6].astype(np.float32)
-    return {
-        "ndvi": _normalised_difference(nir, red),
-        "nbr":  _normalised_difference(nir, swir2),
-        "ndmi": _normalised_difference(nir, swir1),
-        "evi": np.divide(
-            2.5 * (nir - red),
-            nir + 6 * red - 7.5 * blue + 1,
-            out=np.full(nir.shape, np.nan, dtype=np.float32),
-            where=np.abs(nir + 6 * red - 7.5 * blue + 1) > 1e-6,
-        ),
-        "bsi": _normalised_difference((swir1 + red), (nir + blue)),
-    }
-
-
-def _read_indices_from_derived(bands: np.ndarray) -> dict[str, np.ndarray]:
-    """Read pre-computed bands (NDVI, EVI, NBR, NDMI, BSI)."""
-    if bands.shape[0] < 5:
-        raise ImageryUnavailable(
-            "Derived-index GeoTIFF must contain NDVI, EVI, NBR, NDMI, BSI bands."
-        )
-    return {
-        name: bands[i].astype(np.float32)
-        for i, name in enumerate(("ndvi", "evi", "nbr", "ndmi", "bsi"))
-    }
-
-
-def _read_one_raster(
-    path: Path,
-) -> tuple[np.ndarray, dict[str, np.ndarray], Any, Any, float]:
-    """Return (raw_bands, index_dict, transform, crs, pixel_area_ha) for *path*."""
-    try:
-        import rasterio
-    except ImportError as exc:
-        raise ImageryUnavailable(
-            "rasterio is not installed. Run: pip install rasterio"
-        ) from exc
-
-    with rasterio.open(path) as src:
-        raw = src.read(out_dtype="float32")
-        transform = src.transform
-        crs = src.crs
-        derived = _is_derived(path, src.count)
-        if crs and crs.is_geographic:
-            lat = (src.bounds.top + src.bounds.bottom) / 2
-            pix_ha = (
-                abs(transform.a) * 111_320 * np.cos(np.deg2rad(lat))
-                * abs(transform.e) * 110_574
-                / 10_000
-            )
-        else:
-            pix_ha = abs(transform.a * transform.e) / 10_000
-
-    indices = (
-        _read_indices_from_derived(raw)
-        if derived
-        else _read_indices_from_bands(raw)
-    )
-    return raw, indices, transform, crs, pix_ha
-
-
-def _read_pair_parallel(
-    pair: RasterPair,
-) -> tuple[
-    np.ndarray,
-    dict[str, np.ndarray],
-    np.ndarray,
-    dict[str, np.ndarray],
-    Any,
-    Any,
-    float,
-]:
-    """Read before and after rasters in parallel worker threads.
-
-    Returns
-    -------
-    before_raw, before_idx, after_raw, after_idx, after_transform, after_crs, pixel_area_ha
-    """
-    try:
-        import rasterio
-        from rasterio.warp import Resampling, reproject as rio_reproject
-    except ImportError as exc:
-        raise ImageryUnavailable("rasterio not installed.") from exc
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f_before = pool.submit(_read_one_raster, pair.before)
-        f_after  = pool.submit(_read_one_raster, pair.after)
-        before_raw, before_idx, b_transform, b_crs, _ = f_before.result()
-        after_raw,  after_idx,  a_transform, a_crs, pix_ha = f_after.result()
-
-    # Reproject "before" bands/indices onto the "after" grid if grids differ
-    if before_raw.shape != after_raw.shape or b_transform != a_transform:
-        _c, h, w = after_raw.shape
-        new_before_raw = np.full(
-            (before_raw.shape[0], h, w), np.nan, dtype=np.float32
-        )
-        for band_i in range(before_raw.shape[0]):
-            rio_reproject(
-                source=before_raw[band_i],
-                destination=new_before_raw[band_i],
-                src_transform=b_transform,
-                src_crs=b_crs,
-                dst_transform=a_transform,
-                dst_crs=a_crs,
-                resampling=Resampling.bilinear,
-                dst_nodata=np.nan,
-            )
-        before_raw = new_before_raw
-        # Recompute before_idx on the reprojected grid
-        before_idx = (
-            _read_indices_from_derived(before_raw)
-            if _is_derived(pair.before, before_raw.shape[0])
-            else _read_indices_from_bands(before_raw)
-        )
-
-    return before_raw, before_idx, after_raw, after_idx, a_transform, a_crs, pix_ha
-
-
-# ── Polygon extraction ────────────────────────────────────────────────────────
-
-def _vectorise(
-    mask: np.ndarray,
-    transform: Any,
-    pixel_area_ha: float,
-    label: str,
-    change_type: str,
-    min_ha: float = 0.25,
-) -> list[dict[str, Any]]:
-    """Convert a boolean mask to GeoJSON features, filtering small patches."""
-    try:
-        from rasterio.features import shapes
-        from shapely.geometry import mapping, shape
-    except ImportError as exc:
-        raise ImageryUnavailable("rasterio/shapely not installed.") from exc
-
-    # Morphological opening removes isolated noise
-    cleaned = ndimage.binary_opening(mask, structure=np.ones((3, 3)))
-    
-    # Use uint8 for rasterio compatibility (zero-copy)
-    uint8_mask = cleaned.astype("uint8")
-
-    features: list[dict[str, Any]] = []
-    for geom, val in shapes(uint8_mask, mask=uint8_mask, transform=transform):
-        if not val:
+    feats: list[dict] = []
+    area_grid = np.broadcast_to(px_ha, change.shape)
+    rows, cols = np.indices(change.shape)
+    for cls in range(1, len(CHANGE_CLASSES)):
+        key, label, color, is_loss = CHANGE_CLASSES[cls]
+        mask = change == cls
+        if not mask.any():
             continue
-        polygon = shape(geom).simplify(0.00005, preserve_topology=True)
-        
-        # Estimate area from bounding pixel count
-        bounds = polygon.bounds  # (minx, miny, maxx, maxy) in CRS units
-        dx = abs(transform.a)
-        dy = abs(transform.e)
-        if dx > 0 and dy > 0:
-            n_px = round((bounds[2] - bounds[0]) / dx) * round((bounds[3] - bounds[1]) / dy)
-            area_ha = float(n_px * pixel_area_ha)
-        else:
-            area_ha = 0.0
-            
-        if area_ha < min_ha:
+        lab, n = ndimage.label(mask, structure=np.ones((3, 3)))
+        flat = lab.ravel()
+        w = lambda arr: np.bincount(flat, weights=np.asarray(arr, dtype=np.float64).ravel(), minlength=n + 1)  # noqa: E731
+        area = w(area_grid)
+        keep = np.flatnonzero(area >= MIN_PATCH_HA)
+        keep = keep[keep > 0]
+        if not keep.size:
             continue
-        features.append(
-            {
+        count = np.bincount(flat, minlength=n + 1)
+        s_in = w(inside)
+        s_agree = w(agree)
+        s_row, s_col = w(rows), w(cols)
+        s_dndvi = w(np.nan_to_num(after[0] - before[0]))
+        s_dnbr = w(np.nan_to_num(after[2] - before[2]))
+        s_dbsi = w(np.nan_to_num(after[4] - before[4]))
+        s_ndvi_b, s_ndvi_a = w(np.nan_to_num(before[0])), w(np.nan_to_num(after[0]))
+        lc_b = np.stack([w(lcb == c) for c in range(len(CLASS_NAMES))])
+        lc_a = np.stack([w(lca == c) for c in range(len(CLASS_NAMES))])
+
+        kept = np.zeros(n + 1, dtype=bool)
+        kept[keep] = True
+        poly_parts: dict[int, list] = {}
+        sub = np.where(kept[lab], lab, 0).astype(np.int32)
+        for geom, val in shapes(sub, mask=sub > 0, transform=transform, connectivity=8):
+            poly_parts.setdefault(int(val), []).append(shape(geom))
+
+        for i in keep:
+            parts = poly_parts.get(int(i))
+            if not parts:
+                continue
+            g = parts[0] if len(parts) == 1 else MultiPolygon(parts)
+            g = g.simplify(SIMPLIFY_DEG, preserve_topology=True)
+            c = count[i]
+            r, cc = s_row[i] / c, s_col[i] / c
+            lon, lat = transform * (cc + 0.5, r + 0.5)
+            inside_share = s_in[i] / c
+            agreement = s_agree[i] / c
+            feats.append({
                 "type": "Feature",
-                "geometry": mapping(polygon),
+                "geometry": _round_geom(mapping(g)),
                 "properties": {
-                    "id": f"change-{len(features) + 1}",
-                    "label": label,
-                    "type": change_type,
-                    "area_ha": round(area_ha, 3),
+                    "class": key, "label": label, "color": color, "is_loss": is_loss,
+                    "area_ha": round(float(area[i]), 2),
+                    "pixels": int(c),
+                    "lat": round(lat, 5), "lon": round(lon, 5),
+                    "zone": "inside" if inside_share >= 0.5 else "ring",
+                    "inside_pct": round(inside_share * 100),
+                    "agreement": round(float(agreement), 1),
+                    "confidence": _confidence(agreement) if is_loss else None,
+                    "ndvi_before": round(s_ndvi_b[i] / c, 3), "ndvi_after": round(s_ndvi_a[i] / c, 3),
+                    "d_ndvi": round(s_dndvi[i] / c, 3), "d_nbr": round(s_dnbr[i] / c, 3), "d_bsi": round(s_dbsi[i] / c, 3),
+                    "lc_before": CLASS_NAMES[int(lc_b[:, i].argmax())],
+                    "lc_after": CLASS_NAMES[int(lc_a[:, i].argmax())],
                 },
-            }
-        )
-    return features
+            })
+    feats.sort(key=lambda f: -f["properties"]["area_ha"])
+    for n_, f in enumerate(feats, 1):
+        f["properties"]["id"] = f"P{n_:04d}"
+    return feats
 
 
-# ── Area statistics ───────────────────────────────────────────────────────────
-
-def _class_areas(
-    class_map: np.ndarray,
-    class_names: list[str],
-    pixel_area_ha: float,
-    nodata_val: int = -1,
-) -> dict[str, float]:
-    return {
-        name: round(float((class_map == i).sum() * pixel_area_ha), 3)
-        for i, name in enumerate(class_names)
-    }
+def _round_geom(g: dict) -> dict:
+    def r(c):
+        return [round(c[0], 5), round(c[1], 5)] if isinstance(c[0], (int, float)) else [r(x) for x in c]
+    return {"type": g["type"], "coordinates": r(g["coordinates"])}
 
 
-def _change_areas(
-    change_map: np.ndarray,
-    pixel_area_ha: float,
-) -> dict[str, float]:
-    result: dict[str, float] = {}
-    for i, name in enumerate(CHANGE_CLASSES):
-        result[name] = round(float((change_map == i).sum() * pixel_area_ha), 3)
-    return result
+# ── Analysis ─────────────────────────────────────────────────────────────────────
+
+def _cache_key(region: str, before: int, after: int) -> str:
+    from backend.services.rf_classifier import _model_path
+    parts = [ALGO_VERSION, region, before, after]
+    for p in (_raster(region, before), _raster(region, after), BOUNDARY_DIR / f"{region}_boundary.geojson",
+              _model_path(region)):
+        st = p.stat() if p.exists() else None
+        parts += [p.name, st.st_size if st else 0, int(st.st_mtime) if st else 0]
+    return f"{region}_{before}_{after}_" + hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:12]
 
 
-# ── Public API ────────────────────────────────────────────────────────────────
+_mem: OrderedDict[str, bytes] = OrderedDict()
+_mem_lock = threading.Lock()
+_key_locks: dict[str, threading.Lock] = {}
 
-def analyse(region: str, before_year: int, after_year: int) -> dict[str, Any]:
-    """Run the full change-detection pipeline for a region/year pair.
 
-    Returns a JSON-serialisable dict with:
-      - summary (candidate area, mean deltas)
-      - land_cover (before / after per-class areas)
-      - change_classes (per-class area)
-      - features (GeoJSON FeatureCollection by change type)
-      - method and accuracy fields
-    """
-    if before_year >= after_year:
-        raise ValueError("before_year must be earlier than after_year")
+def _key_lock(key: str) -> threading.Lock:
+    with _mem_lock:
+        return _key_locks.setdefault(key, threading.Lock())
 
-    pair = RasterPair(
-        _find_raster(region, before_year),
-        _find_raster(region, after_year),
-    )
 
-    # ── 1. Parallel raster read ───────────────────────────────────────────────
-    (
-        before_raw, before_idx,
-        after_raw,  after_idx,
-        transform, crs, pix_ha,
-    ) = _read_pair_parallel(pair)
+def analyse_json(region: str, before: int, after: int) -> bytes:
+    """The analysis as ready-made JSON (memory, then disk, then computed).
+    The same pair asked for twice at once is computed only once."""
+    if before >= after:
+        raise ValueError("The 'before' year must be earlier than the 'after' year.")
+    key = _cache_key(region, before, after)
+    with _mem_lock:
+        if key in _mem:
+            _mem.move_to_end(key)
+            return _mem[key]
+    with _key_lock(key):
+        with _mem_lock:
+            if key in _mem:
+                return _mem[key]
+        path = CACHE_DIR / f"{key}.json"
+        body = path.read_bytes() if path.exists() else None
+        if body is None:
+            body = json.dumps(_compute(region, before, after, key), separators=(",", ":")).encode()
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(body)
+            tmp.replace(path)
+        with _mem_lock:
+            _mem[key] = body
+            while len(_mem) > 12:
+                _mem.popitem(last=False)
+        return body
 
-    # ── 2. Delta index maps ───────────────────────────────────────────────────
-    deltas = {name: before_idx[name] - after_idx[name] for name in before_idx}
 
-    # ── 3. Valid pixel mask ───────────────────────────────────────────────────
-    valid = np.logical_and.reduce(
-        [np.isfinite(v) for v in (*before_idx.values(), *after_idx.values())]
-    )
+_gz: OrderedDict[str, bytes] = OrderedDict()
 
-    # ── 4. Conservative multi-signal baseline ────────────────────────────────
-    before_forest = (before_idx["ndvi"] >= 0.45) & (before_idx["evi"] >= 0.20)
-    after_nonforest = (after_idx["ndvi"] < 0.45) | (after_idx["evi"] < 0.20)
-    signals = (
-        (deltas["ndvi"] >= 0.15).astype("uint8")
-        + (deltas["nbr"]  >= 0.10).astype("uint8")
-        + (deltas["ndmi"] >= 0.10).astype("uint8")
-        + (deltas["evi"]  >= 0.10).astype("uint8")
-        + (deltas["bsi"]  >= 0.08).astype("uint8")
-    )
-    candidate_mask = valid & before_forest & after_nonforest & (signals >= 3)
 
-    # ── 5. RF land-cover classification (sequential — bounds peak RAM) ────────
-    lc_before: np.ndarray | None = None
-    lc_after:  np.ndarray | None = None
-    change_map: np.ndarray | None = None
-    lc_before_areas: dict[str, float] = {}
-    lc_after_areas:  dict[str, float] = {}
-    change_areas:    dict[str, float] = {}
+def analyse_gzip(region: str, before: int, after: int) -> bytes:
+    """Gzip-compressed analysis JSON, compressed once and kept in memory."""
+    import gzip
+    body = analyse_json(region, before, after)
+    k = _cache_key(region, before, after)
+    with _mem_lock:
+        if k in _gz:
+            _gz.move_to_end(k)
+            return _gz[k]
+    gz = gzip.compress(body, compresslevel=6)
+    with _mem_lock:
+        _gz[k] = gz
+        while len(_gz) > 12:
+            _gz.popitem(last=False)
+    return gz
 
+
+def analyse(region: str, before: int, after: int) -> dict:
+    return json.loads(analyse_json(region, before, after))
+
+
+def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
+    from rasterio.features import geometry_mask
+
+    t0 = time.perf_counter()
+    geom, ring_geom, reserve_ha = _geometries(region)
+    before, transform, crs = _read_window(_raster(region, before_year), ring_geom.bounds)
+    if before.shape[1] == 0 or before.shape[2] == 0:
+        raise ImageryUnavailable("The satellite composite does not cover this reserve.")
+    shape_ = before.shape[1:]
+    after, _, _ = _read_window(_raster(region, after_year), ring_geom.bounds, ref=(transform, crs, shape_))
+    if before.shape[0] < 5 or after.shape[0] < 5:
+        raise ImageryUnavailable("The composites must contain NDVI, EVI, NBR, NDMI and BSI bands.")
+
+    inside = geometry_mask([geom.__geo_interface__], out_shape=shape_, transform=transform, invert=True)
+    in_ring = geometry_mask([ring_geom.__geo_interface__], out_shape=shape_, transform=transform, invert=True)
+    area_mask = inside | in_ring
+    valid = area_mask & np.isfinite(before).all(axis=0) & np.isfinite(after).all(axis=0)
+    px_ha = _pixel_area_ha(transform, shape_[0])
+    t_read = time.perf_counter()
+
+    clf = _model(region, before)
+    lcb = _classify(clf, before, valid)
+    lca = _classify(clf, after, valid)
+    t_rf = time.perf_counter()
+
+    change, agree = _change_map(lcb, lca, before, after, valid)
+    features = _patches(change, agree, inside, px_ha, lcb, lca, before, after, transform)
+    t_patch = time.perf_counter()
+
+    area_grid = np.broadcast_to(px_ha, shape_)
+    ha = lambda m: float(area_grid[m].sum())  # noqa: E731
+    v_in, v_ring = valid & inside, valid & ~inside
+    inside_ha = ha(inside)
+
+    classes = []
+    for i, (k, label, color, is_loss) in enumerate(CHANGE_CLASSES):
+        if i == 0:
+            continue
+        pf = [f for f in features if f["properties"]["class"] == k]
+        classes.append({
+            "key": k, "label": label, "color": color, "is_loss": is_loss,
+            "pixel_area_inside_ha": round(ha(v_in & (change == i)), 1),
+            "pixel_area_ring_ha": round(ha(v_ring & (change == i)), 1),
+            "patches_inside": sum(f["properties"]["zone"] == "inside" for f in pf),
+            "patches_ring": sum(f["properties"]["zone"] == "ring" for f in pf),
+            "patch_area_inside_ha": round(sum(f["properties"]["area_ha"] for f in pf if f["properties"]["zone"] == "inside"), 1),
+            "patch_area_ring_ha": round(sum(f["properties"]["area_ha"] for f in pf if f["properties"]["zone"] == "ring"), 1),
+        })
+
+    n_cls = len(CLASS_NAMES)
+    trans = np.zeros((n_cls, n_cls))
+    sel = v_in
+    np.add.at(trans, (lcb[sel].astype(int), lca[sel].astype(int)), area_grid[sel])
+    land_cover = [{
+        "class": name, "color": LC_COLORS[name],
+        "before_ha": round(float(trans[i].sum()), 1), "after_ha": round(float(trans[:, i].sum()), 1),
+    } for i, name in enumerate(CLASS_NAMES)]
+
+    def med(arr, m):
+        vals = arr[m]
+        return round(float(np.median(vals)), 3) if vals.size else None
+
+    index_stats = {k: {"before": med(before[i], v_in), "after": med(after[i], v_in)} for i, k in enumerate(INDICES)}
+
+    # Save class maps for the map tiles and point lookups.
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(CACHE_DIR / f"{key}.npz", lc_before=lcb, lc_after=lca, change=change,
+                        transform=np.array(transform)[:6], height=shape_[0], width=shape_[1])
+
+    loss_in = [c for c in classes if c["is_loss"]]
+    oob = getattr(clf, "oob_score_", None)
+    n_train = None
     try:
-        # Train/load the model once (uses the before raster for training labels),
-        # then classify both periods.  Running sequentially halves peak RAM vs.
-        # launching two concurrent classification jobs.
-        clf = train_or_load(region, before_raw)
-        lc_before = predict(clf, before_raw)
-        lc_after  = predict(clf, after_raw)
-        del clf  # release model RAM before vectorisation
+        from backend.services.rf_classifier import _sample_path
+        y = np.load(_sample_path(region))["y"]
+        n_train = {CLASS_NAMES[c]: int((y == c).sum()) for c in range(n_cls)}
+    except Exception:
+        pass
 
-        change_map = change_classify(lc_before, lc_after, deltas)
-        lc_before_areas = _class_areas(lc_before, CLASS_NAMES, pix_ha)
-        lc_after_areas  = _class_areas(lc_after,  CLASS_NAMES, pix_ha)
-        change_areas    = _change_areas(change_map, pix_ha)
-
-    except Exception as rf_error:
-        # RF failure must not break the baseline analysis
-        import logging
-        logging.getLogger(__name__).warning("RF classification skipped: %s", rf_error)
-
-    # ── 6. Vectorise change polygons ─────────────────────────────────────────
-    # Use change_map if available; fall back to the conservative baseline mask
-    all_features: list[dict[str, Any]] = []
-
-    if change_map is not None:
-        change_type_masks: dict[int, tuple[str, str]] = {
-            1: ("Forest degradation",          "forest_degradation"),
-            2: ("Deforestation/clearing",       "deforestation"),
-            3: ("New agriculture",              "new_agriculture"),
-            4: ("New settlement/construction",  "new_settlement"),
-            5: ("Burn disturbance",             "burn_disturbance"),
-        }
-        for cls_idx, (label, ctype) in change_type_masks.items():
-            mask = (change_map == cls_idx)
-            all_features.extend(
-                _vectorise(mask, transform, pix_ha, label, ctype)
-            )
-    else:
-        all_features = _vectorise(
-            candidate_mask, transform, pix_ha,
-            "Verified forest-loss candidate", "forest_loss_candidate",
-        )
-
-    total_ha = sum(f["properties"]["area_ha"] for f in all_features)
-    mean_deltas = {
-        name: round(float(np.nanmean(v[valid])), 4)
-        for name, v in deltas.items()
-    }
-
+    logger.info("encroachment %s %s-%s: read %.1fs, classify %.1fs, patches %.1fs, %d patches",
+                region, before_year, after_year, t_read - t0, t_rf - t_read, t_patch - t_rf, len(features))
     return {
-        "status": "complete",
         "region": region,
-        "before_year": before_year,
-        "after_year": after_year,
-        "source": {
-            "before": str(pair.before.relative_to(ROOT)),
-            "after":  str(pair.after.relative_to(ROOT)),
-        },
-        "method": {
-            "name": "multi-index + Random Forest change detection",
-            "indices": ["NDVI", "EVI", "NBR", "NDMI", "BSI"],
-            "classification": (
-                "Random Forest (WorldCover training); "
-                "change detection requires ≥3 of 5 change signals"
-            ),
-            "accuracy": None,
-            "accuracy_note": (
-                "Accuracy assessment pending — no field-validated samples "
-                "have been collected yet. Run scripts/extract_worldcover.py "
-                "then supply manual validation polygons to enable accuracy reporting."
-            ),
-        },
+        "before": _year_info(region, before_year),
+        "after": _year_info(region, after_year),
+        "computed_at": datetime.now().isoformat(timespec="seconds"),
+        "compute_seconds": round(time.perf_counter() - t0, 1),
         "summary": {
-            "candidate_area_ha": round(total_ha, 3),
-            "candidate_zones":   len(all_features),
-            "mean_index_deltas": mean_deltas,
+            "reserve_area_ha": round(reserve_ha, 1),
+            "imagery_coverage_pct": round(min(100.0, inside_ha / reserve_ha * 100), 1) if reserve_ha else None,
+            "clear_pixels_pct": round(ha(v_in) / inside_ha * 100, 1) if inside_ha else None,
+            "loss_inside_ha": round(sum(c["pixel_area_inside_ha"] for c in loss_in), 1),
+            "loss_inside_pct": round(sum(c["pixel_area_inside_ha"] for c in loss_in) / ha(v_in) * 100, 2) if ha(v_in) else None,
+            "loss_ring_ha": round(sum(c["pixel_area_ring_ha"] for c in loss_in), 1),
+            "loss_patches_inside": sum(c["patches_inside"] for c in loss_in),
+            "loss_patches_ring": sum(c["patches_ring"] for c in loss_in),
+            "high_confidence_patches": sum(1 for f in features if f["properties"]["confidence"] == "high"),
+            "forest_before_ha": land_cover[FOREST]["before_ha"],
+            "forest_after_ha": land_cover[FOREST]["after_ha"],
         },
-        "land_cover": {
-            "before": lc_before_areas,
-            "after":  lc_after_areas,
-            "class_colors": LC_CLASS_COLORS,
+        "classes": classes,
+        "land_cover": land_cover,
+        "transitions_ha": [[round(float(v), 1) for v in row] for row in trans],
+        "land_cover_classes": list(CLASS_NAMES),
+        "index_medians": index_stats,
+        "model": {
+            "type": "Random Forest (scikit-learn)",
+            "training_labels": "ESA WorldCover 2021 v200",
+            "training_samples": n_train,
+            "oob_agreement": round(float(oob), 3) if oob is not None else None,
         },
-        "change_classes": {
-            "areas":         change_areas,
-            "class_colors":  CHANGE_CLASS_COLORS,
-        },
-        "features": {
-            "type": "FeatureCollection",
-            "features": all_features,
-        },
+        "method": method(),
+        "features": {"type": "FeatureCollection", "features": features},
     }
 
 
-# ── Index delta in-memory arrays (for tile overlay) ──────────────────────────
+# ── Class maps and point lookup ──────────────────────────────────────────────────
 
-_analysis_cache: dict[str, dict[str, Any]] = {}
-_cache_lock = threading.Lock()
-
-
-def get_cached_analysis(region: str, before_year: int, after_year: int) -> dict[str, Any]:
-    """Return cached analysis or run it synchronously."""
-    key = f"{region}_{before_year}_{after_year}"
-    with _cache_lock:
-        if key in _analysis_cache:
-            return _analysis_cache[key]
-    result = analyse(region, before_year, after_year)
-    with _cache_lock:
-        _analysis_cache[key] = result
-    return result
+_maps: OrderedDict[str, dict] = OrderedDict()
 
 
-# ── RGB imagery tile (for true-colour Sentinel-2 view) ───────────────────────
+def class_maps(region: str, before: int, after: int) -> dict | None:
+    """Saved class maps of an analysed pair, or None if it has not been analysed yet."""
+    key = _cache_key(region, before, after)
+    with _mem_lock:
+        if key in _maps:
+            _maps.move_to_end(key)
+            return _maps[key]
+    path = CACHE_DIR / f"{key}.npz"
+    if not path.exists():
+        return None
+    from affine import Affine
+    with np.load(path) as z:
+        m = {k: z[k] for k in ("lc_before", "lc_after", "change")}
+        m["transform"] = Affine(*z["transform"].tolist())
+    m["key"] = key
+    with _mem_lock:
+        _maps[key] = m
+        while len(_maps) > 6:
+            _maps.popitem(last=False)
+    return m
 
-def imagery_tile(region: str, year: int, z: int, x: int, y: int) -> bytes:
-    """Render a small RGB PNG from the index GeoTIFF's first three bands."""
-    try:
-        import mercantile
-        import rasterio
-        from PIL import Image
-        from rasterio.warp import transform_bounds
-        from rasterio.windows import from_bounds
-    except ImportError as exc:
-        raise ImageryUnavailable(
-            "Raster tile dependencies are not installed."
-        ) from exc
 
-    path = _find_raster(region, year)
-    bounds = mercantile.bounds(x, y, z)
-    with rasterio.open(path) as src:
-        if src.count < 3:
-            raise ImageryUnavailable(
-                "The GeoTIFF does not contain enough bands for RGB display."
-            )
-        source_bounds = transform_bounds(
-            "EPSG:4326", src.crs,
-            bounds.west, bounds.south, bounds.east, bounds.north,
-            densify_pts=21,
-        )
-        window = from_bounds(
-            *source_bounds, transform=src.transform
-        ).intersection(
-            rasterio.windows.Window(0, 0, src.width, src.height)
-        )
-        if window.width <= 0 or window.height <= 0:
-            return b""
-        # For indices TIFFs: bands are NDVI, EVI, NBR → display as false colour
-        data = src.read(
-            [1, 2, 3],
-            window=window,
-            out_shape=(3, 256, 256),
-            out_dtype="float32",
-            boundless=True,
-            fill_value=0,
-        )
-    rgb = np.zeros((256, 256, 3), dtype=np.uint8)
-    for i, band in enumerate(data):
-        valid = band[np.isfinite(band) & (band > -1) & (band < 1)]
-        if valid.size:
-            low, high = np.percentile(valid, (2, 98))
-            rgb[:, :, i] = np.clip(
-                (band - low) * 255 / max(high - low, 1e-6), 0, 255
-            ).astype(np.uint8)
-    buf = BytesIO()
-    Image.fromarray(rgb, "RGB").save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
+def point(region: str, before: int, after: int, lat: float, lon: float) -> dict:
+    """Measured values of the pixel at (lat, lon) in both years."""
+    from shapely.geometry import Point
+
+    from backend.services.encroachment_tiles import read_pixel
+
+    vals = {}
+    for label, year in (("before", before), ("after", after)):
+        v = read_pixel(_raster(region, year), lon, lat)
+        vals[label] = None if v is None else {k: (round(float(x), 3) if np.isfinite(x) else None) for k, x in zip(INDICES, v)}
+    out: dict[str, Any] = {"lat": round(lat, 5), "lon": round(lon, 5), "before": vals["before"], "after": vals["after"]}
+    geom, _, _ = _geometries(region)
+    out["inside_reserve"] = bool(geom.contains(Point(lon, lat)))
+    m = class_maps(region, before, after)
+    if m is not None:
+        col, row = ~m["transform"] * (lon, lat)
+        r, c = int(math.floor(row)), int(math.floor(col))
+        if 0 <= r < m["change"].shape[0] and 0 <= c < m["change"].shape[1]:
+            lb, la, ch = int(m["lc_before"][r, c]), int(m["lc_after"][r, c]), int(m["change"][r, c])
+            out["lc_before"] = CLASS_NAMES[lb] if lb != NODATA else None
+            out["lc_after"] = CLASS_NAMES[la] if la != NODATA else None
+            out["change"] = CHANGE_CLASSES[ch][1] if ch != NODATA else None
+    return out
+
+
+def warm_cache() -> None:
+    """Analyse the first and last year of every region in the background, so the page opens fast."""
+    for r in regions():
+        ys = [y["year"] for y in r["years"]]
+        try:
+            analyse_json(r["id"], ys[0], ys[-1])
+            from backend.services.encroachment_tiles import warm
+            warm(r["id"], ys)
+        except Exception as e:
+            logger.warning("encroachment warm-up %s failed: %s", r["id"], e)

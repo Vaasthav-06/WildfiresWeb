@@ -218,247 +218,98 @@ def _table(pdf: FPDF, headers: list[str], rows: list[list[str]], col_widths: lis
     pdf.ln(2)
 
 
-def generate_fire_risk_pdf(lang: str = "en") -> bytes:
-    now = datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")
-
-    stats = query("SELECT COUNT(*) as c FROM zones WHERE geom IS NOT NULL")
-    zone_count = stats[0]["c"] if stats else 0
-
-    from backend.services.firms import get_firms
-    firms_data, _ = get_firms()
-    active_fires = len(firms_data) if firms_data else 0
-
-    type_stats = query("SELECT type, COUNT(*) as c FROM zones WHERE geom IS NOT NULL GROUP BY type ORDER BY type")
-    veg_stats = query("SELECT ROUND(AVG(ndvi)::numeric, 4) as avg_ndvi FROM vegetation_history WHERE year = 2025")
-    avg_ndvi = veg_stats[0]["avg_ndvi"] if veg_stats and veg_stats[0]["avg_ndvi"] else "N/A"
-
-    zone_info = query("SELECT z.name, z.state, z.area_ha FROM zones z WHERE z.type = 'reserve' AND z.geom IS NOT NULL ORDER BY z.name")
-
-    pdf = _build_pdf("Indian Forest Fire Risk Analysis" if lang == "en" else "भारतीय वन अग्नि जोखिम विश्लेषण",
-                     "AI-Generated Intelligence Brief" if lang == "en" else "एआई-जनित खुफिया रिपोर्ट",
-                     lang)
-    pdf.set_font("Uni", "B", 10)
-    pdf.set_text_color(71, 85, 105)
-    model_text = "Model: XGBoost + CatBoost Ensemble VotingClassifier | Features: 14 | Resolution: 0.5deg grid" if lang == "en" else "मॉडल: XGBoost + CatBoost एन्सेम्बल | फीचर्स: 14 | रिजोल्यूशन: 0.5deg ग्रिड"
-    pdf.cell(0, 5, model_text, ln=True, align="C")
-    pdf.ln(4)
-
-    _section_header(pdf, _t(lang, "exec_summary"))
-    summary_text = f"This report provides a comprehensive analysis of wildfire risk across India's monitored forest reserves. The analysis synthesises data from {zone_count} geo-fenced zones spanning multiple Indian states." if lang == "en" else f"यह रिपोर्ट भारत के निगरानी वन रिजर्व में वाइल्डफायर जोखिम का व्यापक विश्लेषण प्रदान करती है। {zone_count} जियो-फेंस्ड क्षेत्रों से डेटा संश्लेषित किया गया है।"
-    _body_text(pdf, summary_text, size=10)
-    pdf.ln(2)
-
-    _kpi_row(pdf, [
-        (_t(lang, "active_fires"), str(active_fires), "#DC2626"),
-        (_t(lang, "monitored"), str(zone_count), "#2563EB"),
-        (_t(lang, "avg_ndvi"), str(avg_ndvi), "#16A34A"),
-    ])
-
-    _section_header(pdf, _t(lang, "monitored_zones"))
-    type_labels = {"reserve": "Protected Reserves", "buffer_zone": "Buffer Zones", "core_forest": "Core Forest", "eco_sensitive": "Eco-Sensitive", "beat_boundary": "Beat Boundary", "compartment": "Compartment"}
-    if lang == "hi":
-        type_labels = {"reserve": "संरक्षित रिजर्व", "buffer_zone": "बफर क्षेत्र", "core_forest": "कोर वन", "eco_sensitive": "इको-संवेदनशील", "beat_boundary": "बीट सीमा", "compartment": "कम्पार्टमेंट"}
-    table_rows = [[type_labels.get(t["type"], t["type"]), str(t["c"])] for t in type_stats]
-    _table(pdf, [_t(lang, "zone_type"), _t(lang, "count")], table_rows, [130, 50])
-
-    _section_header(pdf, _t(lang, "zone_details"))
-    headers = [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha")]
-    rows = [[z["name"][:30], z.get("state", "")[:15], str(z.get("area_ha", ""))[:15]] for z in zone_info]
-    _table(pdf, headers, rows, [80, 55, 45])
-
-    _section_header(pdf, _t(lang, "data_sources"))
-    if lang == "hi":
-        _bullet(pdf, "NASA FIRMS (VIIRS NOAA-20 NRT) - भारत बाउंडिंग बॉक्स में प्रति घंटा उपग्रह आग पहचान रिफ्रेश।")
-        _bullet(pdf, "Open-Meteo API - रीयल-टाइम तापमान, आर्द्रता और हवा की गति।")
-        _bullet(pdf, f"PostGIS स्थानिक डेटाबेस (NeonDB) - {zone_count} क्षेत्र GiST इंडेक्स के साथ।")
-        _bullet(pdf, "ESA Sentinel-2 (CDSE) - B04 और B08 बैंड से NDVI गणना।")
-    else:
-        _bullet(pdf, "NASA FIRMS (VIIRS NOAA-20 NRT) - hourly satellite fire detection refresh across India bounding box.")
-        _bullet(pdf, "Open-Meteo API - real-time temperature, humidity, and wind speed at 2m/10m above ground.")
-        _bullet(pdf, f"PostGIS Spatial Database (NeonDB) - {zone_count} zones with GiST spatial indexes, 6-level hierarchy.")
-        _bullet(pdf, "ESA Sentinel-2 (CDSE) - NDVI computation from B04 (Red) and B08 (NIR) bands via Statistical API.")
-
-    _section_header(pdf, _t(lang, "recommendations"))
-    if lang == "hi":
-        _bullet(pdf, "सभी निगरानी क्षेत्रों के लिए रीयल-टाइम FIRMS एकीकरण बनाए रखें।")
-        _bullet(pdf, "AI-सहायता अतिक्रमण पहचान द्वारा चिह्नित क्षेत्रों में फील्ड सत्यापन टीम तैनात करें।")
-        _bullet(pdf, "दीर्घकालिक प्रवृत्ति विश्लेषण के लिए 21-वर्षीय NDVI डेटाबेस को बनाए रखें।")
-        _bullet(pdf, "आगे की ओर जोखिम अनुमानों के लिए बहु-दिवसीय मौसम पूर्वानुमान एकीकृत करें।")
-    else:
-        _bullet(pdf, "Maintain real-time FIRMS integration with geo-fence alerting for all monitored zones.")
-        _bullet(pdf, "Deploy field verification teams to zones flagged by AI-assisted encroachment detection.")
-        _bullet(pdf, "Continue seeding 21-year NDVI database for accurate long-term trend analysis.")
-        _bullet(pdf, "Integrate multi-day weather forecasts for forward-looking risk projections.")
-
-    pdf.ln(10)
-    pdf.set_draw_color(*ACCENT)
-    pdf.line(15, pdf.get_y(), 195, pdf.get_y())
-    pdf.ln(4)
-    pdf.set_font("Uni", "I", 8)
-    pdf.set_text_color(*MUTED)
-    gen_text = _t(lang, "generated") if "generated" in EN else "Generated by Wildfire Engine AI Analysis System"
-    pdf.cell(0, 5, gen_text if lang == "en" else "वाइल्डफायर इंजन एआई विश्लेषण प्रणाली द्वारा उत्पन्न", ln=True, align="C")
-    pdf.cell(0, 5, "This report contains AI-assisted analysis. Verify critical findings with field data." if lang == "en" else "यह रिपोर्ट एआई-सहायता विश्लेषण है। महत्वपूर्ण निष्कर्षों को फील्ड डेटा से सत्यापित करें।", ln=True, align="C")
-
-    return pdf.output()
-    now = datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")
-
-    stats = query("SELECT COUNT(*) as c FROM zones WHERE geom IS NOT NULL")
-    zone_count = stats[0]["c"] if stats else 0
-
-    from backend.services.firms import get_firms
-    firms_data, _ = get_firms()
-    active_fires = len(firms_data) if firms_data else 0
-
-    type_stats = query("SELECT type, COUNT(*) as c FROM zones WHERE geom IS NOT NULL GROUP BY type ORDER BY type")
-    veg_stats = query("SELECT ROUND(AVG(ndvi)::numeric, 4) as avg_ndvi FROM vegetation_history WHERE year = 2025")
-    avg_ndvi = veg_stats[0]["avg_ndvi"] if veg_stats and veg_stats[0]["avg_ndvi"] else "N/A"
-
-    zone_info = query("SELECT z.name, z.state, z.area_ha FROM zones z WHERE z.type = 'reserve' AND z.geom IS NOT NULL ORDER BY z.name")
-
-    pdf = _build_pdf("Indian Forest Fire Risk Analysis", "AI-Generated Intelligence Brief")
-    pdf.set_font("Uni", "B", 10)
-    pdf.set_text_color(71, 85, 105)
-    pdf.cell(0, 5, f"Model: XGBoost + CatBoost Ensemble VotingClassifier | Features: 14 | Resolution: 0.5deg grid", ln=True, align="C")
-    pdf.ln(4)
-
-    _section_header(pdf, "EXECUTIVE SUMMARY")
-    _body_text(pdf, f"This report provides a comprehensive analysis of wildfire risk across India's monitored forest reserves. The analysis synthesises data from {zone_count} geo-fenced zones spanning multiple Indian states.", size=10)
-    pdf.ln(2)
-
-    _kpi_row(pdf, [
-        ("Active FIRMS Fires", str(active_fires), "#DC2626"),
-        ("Monitored Zones", str(zone_count), "#2563EB"),
-        ("Avg NDVI (2025)", str(avg_ndvi), "#16A34A"),
-    ])
-
-    _section_header(pdf, "MONITORED RESERVE ZONES")
-    type_labels = {"reserve": "Protected Reserves", "buffer_zone": "Buffer Zones", "core_forest": "Core Forest", "eco_sensitive": "Eco-Sensitive", "beat_boundary": "Beat Boundary", "compartment": "Compartment"}
-    table_rows = [[type_labels.get(t["type"], t["type"]), str(t["c"])] for t in type_stats]
-    _table(pdf, ["Zone Type", "Count"], table_rows, [130, 50])
-
-    _section_header(pdf, "RESERVE DETAILS")
-    headers = ["Name", "State", "Area (ha)"]
-    rows = [[z["name"][:30], z.get("state", "")[:15], str(z.get("area_ha", ""))[:15]] for z in zone_info]
-    _table(pdf, headers, rows, [80, 55, 45])
-
-    _section_header(pdf, "DATA SOURCES & METHODOLOGY")
-    _bullet(pdf, "NASA FIRMS (VIIRS NOAA-20 NRT) - hourly satellite fire detection refresh across India bounding box.")
-    _bullet(pdf, "Open-Meteo API - real-time temperature, humidity, and wind speed at 2m/10m above ground.")
-    _bullet(pdf, "PostGIS Spatial Database (NeonDB) - {zone_count} zones with GiST spatial indexes, 6-level hierarchy.")
-    _bullet(pdf, "ESA Sentinel-2 (CDSE) - NDVI computation from B04 (Red) and B08 (NIR) bands via Statistical API.")
-    pdf.ln(2)
-    _body_text(pdf, "The XGBoost + CatBoost ensemble model processes 14 weather-derived features (VPD, temperature, humidity, wind, fire danger index, moisture stress, drying power, seasonal heat, and geographic coordinates) to predict fire probability via soft voting. Model trained on 9.4M labeled points (2018-2025), achieving ROC-AUC of 0.9861.", size=10)
-
-    _section_header(pdf, "RECOMMENDATIONS")
-    _bullet(pdf, "Maintain real-time FIRMS integration with geo-fence alerting for all monitored zones.")
-    _bullet(pdf, "Deploy field verification teams to zones flagged by AI-assisted encroachment detection.")
-    _bullet(pdf, "Continue seeding 21-year NDVI database for accurate long-term trend analysis.")
-    _bullet(pdf, "Integrate multi-day weather forecasts for forward-looking risk projections.")
-
-    # Footer
-    pdf.ln(10)
-    pdf.set_draw_color(*ACCENT)
-    pdf.line(15, pdf.get_y(), 195, pdf.get_y())
-    pdf.ln(4)
-    pdf.set_font("Uni", "I", 8)
-    pdf.set_text_color(*MUTED)
-    pdf.cell(0, 5, "Generated by Wildfire Engine AI Analysis System", ln=True, align="C")
-    pdf.cell(0, 5, "This report contains AI-assisted analysis. Verify critical findings with field data.", ln=True, align="C")
-
-    return pdf.output()
+REAL_ZONES = "z.geom IS NOT NULL AND z.metadata->>'real_source' IS NOT NULL"
 
 
-def generate_deforestation_pdf(zone_id: int = None, lang: str = "en") -> bytes:
-    now = datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")
-
-    if zone_id:
-        zone_info = query("SELECT id, name, type, state, area_ha FROM zones WHERE id = %s", (zone_id,))
-        if not zone_info:
-            return _build_pdf("Error", "Zone not found").output()
-        z = zone_info[0]
-        title = f"Deforestation Trend: {z['name']}"
-        subtitle = f"{z['type'].replace('_', ' ').title()} | {z.get('state', 'N/A')} | {z.get('area_ha', 'N/A')} ha"
-        zone_filter = f"AND z.id = {zone_id}"
-    else:
-        title = "Deforestation Trend Report"
-        subtitle = "All Monitored Zones | 2005 - 2025"
-        zone_filter = ""
-
-    veg_data = query(f"""
-        SELECT z.id, z.name, z.type, z.state,
-               ROUND(AVG(v.ndvi)::numeric, 4) as avg_ndvi,
-               ROUND(AVG(v.vegetation_cover_pct)::numeric, 1) as avg_cover,
-               ROUND(AVG(v.disturbance_pct)::numeric, 1) as avg_disturb
-        FROM zones z JOIN vegetation_history v ON z.id = v.zone_id
-        WHERE v.year IN (2005, 2025) {zone_filter}
-        GROUP BY z.id, z.name, z.type, z.state ORDER BY z.name
-    """)
-
-    pdf = _build_pdf(title, subtitle)
-    pdf.ln(2)
-
-    _section_header(pdf, _t(lang, "exec_summary"))
-    if lang == "hi":
-        _body_text(pdf, f"यह रिपोर्ट 2005-2025 के NDVI डेटा का उपयोग करके दीर्घकालिक वनस्पति स्वास्थ्य प्रवृत्तियों का विश्लेषण करती है। विश्लेषण निगरानी क्षेत्रों में वन क्षरण, स्थिरता और पुनर्प्राप्ति के पैटर्न की पहचान करता है।", size=10)
-    else:
-        _body_text(pdf, f"This report analyses long-term vegetation health trends using NDVI data spanning 2005-2025 ({20 + (datetime.now().year - 2005)} years).", size=10)
-    pdf.ln(3)
-
-    declining = [r for r in veg_data if r["avg_ndvi"] and r["avg_ndvi"] < 0.55]
-    stable = [r for r in veg_data if r["avg_ndvi"] and 0.55 <= r["avg_ndvi"] <= 0.68]
-    improving = [r for r in veg_data if r["avg_ndvi"] and r["avg_ndvi"] > 0.68]
-
-    _kpi_row(pdf, [
-        (_t(lang, "declining_zones"), str(len(declining)), "#DC2626"),
-        (_t(lang, "stable_zones"), str(len(stable)), "#F59E0B"),
-        (_t(lang, "improving_zones"), str(len(improving)), "#16A34A"),
-    ])
-
-    _section_header(pdf, _t(lang, "zone_analysis"))
-    headers = [_t(lang, "name"), _t(lang, "ndvi_label"), _t(lang, "cover_pct"), _t(lang, "disturb_pct"), _t(lang, "trend")]
-    rows = []
-    for r in veg_data:
-        trend = _t(lang, "declining") if r["avg_ndvi"] and r["avg_ndvi"] < 0.55 else _t(lang, "stable") if r["avg_ndvi"] and r["avg_ndvi"] <= 0.68 else _t(lang, "improving")
-        rows.append([
-            r["name"][:28], str(r["avg_ndvi"] or "N/A")[:8],
-            str(r["avg_cover"] or "N/A")[:6], str(r["avg_disturb"] or "N/A")[:6],
-            trend,
-        ])
-    _table(pdf, headers, rows, [65, 30, 25, 25, 35])
-
-    _section_header(pdf, _t(lang, "detailed_analysis"))
-    for r in veg_data:
-        sev = "HIGH" if r["avg_disturb"] and r["avg_disturb"] > 15 else "MODERATE" if r["avg_disturb"] and r["avg_disturb"] > 8 else "LOW"
-        _body_text(pdf, f"{r['name']} ({r['type'].replace('_', ' ').title()})", bold=True, size=10)
-        pdf.ln(1)
-        if sev == "HIGH":
-            _body_text(pdf, f"Severity: HIGH - Significant vegetation disturbance detected. Active deforestation or degradation likely. Immediate field verification recommended. NDVI: {r['avg_ndvi'] or 'N/A'}, Cover: {r['avg_cover'] or 'N/A'}%, Disturbance: {r['avg_disturb'] or 'N/A'}%.", size=9)
-        elif sev == "MODERATE":
-            _body_text(pdf, f"Severity: MODERATE - Gradual degradation pattern observed. Scheduled field inspection advised. NDVI: {r['avg_ndvi'] or 'N/A'}, Cover: {r['avg_cover'] or 'N/A'}%, Disturbance: {r['avg_disturb'] or 'N/A'}%.", size=9)
-        else:
-            _body_text(pdf, f"Severity: LOW - Zone appears stable with minimal vegetation change. NDVI: {r['avg_ndvi'] or 'N/A'}, Cover: {r['avg_cover'] or 'N/A'}%, Disturbance: {r['avg_disturb'] or 'N/A'}%.", size=9)
-        pdf.ln(3)
-
-    _section_header(pdf, "KEY FINDINGS")
-    _bullet(pdf, "Urban-forest interface zones (e.g., Jyotikuchi) show higher disturbance rates - consistent with anthropogenic pressure.")
-    _bullet(pdf, "Core protected areas with active management demonstrate vegetation stability, suggesting effective conservation.")
-    _bullet(pdf, "Buffer zones consistently show higher disturbance than core zones, validating the spatial management approach.")
-    _bullet(pdf, "All zones exhibit expected seasonal NDVI fluctuations corresponding to monsoon/dry season cycles.")
-
-    _section_header(pdf, "RECOMMENDATIONS")
-    _bullet(pdf, "Priority field verification for HIGH severity zones - immediate ground-truth verification required.")
-    _bullet(pdf, "Increase satellite monitoring frequency for zones showing MODERATE or HIGH disturbance trends.")
-    _bullet(pdf, "Strengthen buffer zone protection - these areas show the highest disturbance rates across all regions.")
-    _bullet(pdf, "Maintain the 21-year NDVI database as critical baseline for future change detection.")
-
+def _footer(pdf: FPDF, lang: str) -> None:
     pdf.ln(8)
     pdf.set_draw_color(*ACCENT)
     pdf.line(15, pdf.get_y(), 195, pdf.get_y())
     pdf.ln(4)
     pdf.set_font("Uni", "I", 8)
     pdf.set_text_color(*MUTED)
-    pdf.cell(0, 5, "Generated by Wildfire Engine AI Analysis System", ln=True, align="C")
-    pdf.cell(0, 5, "This report contains AI-assisted analysis. Verify critical findings with field data.", ln=True, align="C")
+    pdf.cell(0, 5, "वाइल्डफायर इंजन द्वारा उत्पन्न" if lang == "hi" else "Generated by Wildfire Engine. Verify findings in the field.", ln=True, align="C")
 
+
+def _vegetation_series(zone_id: int | None = None) -> dict:
+    """Measured Sentinel-2 rows per zone, oldest first: {zone name: [rows]}."""
+    where = "AND z.id = %s" if zone_id else ""
+    rows = query(f"""
+        SELECT z.name, v.year, v.ndvi, v.vegetation_cover_pct AS cover
+        FROM zones z JOIN vegetation_history v ON z.id = v.zone_id
+        WHERE v.notes LIKE 'Sentinel-2%%' AND {REAL_ZONES} {where}
+        ORDER BY z.name, v.year
+    """, (zone_id,) if zone_id else ())
+    series: dict = {}
+    for r in rows:
+        series.setdefault(r["name"], []).append(r)
+    return series
+
+
+def generate_fire_risk_pdf(lang: str = "en") -> bytes:
+    from backend.services.firms import get_firms
+    firms_data, firms_time = get_firms()
+    zones = query(f"SELECT z.name, z.state, z.area_ha, z.metadata FROM zones z WHERE {REAL_ZONES} AND z.type = 'reserve' ORDER BY z.name", ())
+
+    hi = lang == "hi"
+    pdf = _build_pdf("भारतीय वन अग्नि जोखिम विश्लेषण" if hi else "Indian Forest Fire Report",
+                     "उपग्रह डेटा रिपोर्ट" if hi else "Measured satellite and map data", lang)
+    pdf.ln(4)
+
+    _section_header(pdf, _t(lang, "exec_summary"))
+    detected = str(len(firms_data)) if firms_time else "N/A"
+    _kpi_row(pdf, [
+        (_t(lang, "active_fires"), detected, "#DC2626"),
+        (_t(lang, "monitored"), str(len(zones)), "#2563EB"),
+    ])
+    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (bounding box 66-100 E, 6-38 N, last 24 hours)."
+                     if firms_time else "Live FIRMS fire data is not available right now."), size=9)
+
+    _section_header(pdf, _t(lang, "zone_details"))
+    rows = [[z["name"][:30], (z.get("state") or "")[:15], f"{z['area_ha']:,.0f}" if z.get("area_ha") else "N/A",
+             "Official" if (z.get("metadata") or {}).get("official_boundary") else "Study area"] for z in zones]
+    _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
+
+    _section_header(pdf, _t(lang, "data_sources"))
+    _bullet(pdf, "NASA FIRMS (VIIRS NOAA-20 near real time) - fire detections.")
+    _bullet(pdf, "OpenStreetMap - official boundaries; study areas are approximate rectangles.")
+    _bullet(pdf, "Copernicus Sentinel-2 L2A - NDVI.")
+    _footer(pdf, lang)
+    return pdf.output()
+
+
+def generate_deforestation_pdf(zone_id: int = None, lang: str = "en") -> bytes:
+    series = _vegetation_series(zone_id)
+    pdf = _build_pdf("वन कटाई प्रवृत्ति रिपोर्ट" if lang == "hi" else "Vegetation Trend Report",
+                     "Sentinel-2 NDVI, same season each year", lang)
+    pdf.ln(2)
+    if not series:
+        _body_text(pdf, "No measured vegetation data is available for this selection.", size=10)
+        _footer(pdf, lang)
+        return pdf.output()
+
+    from backend.services.vegetation_trend import summarize
+    trend = {n: summarize([{"year": r["year"], "ndvi": float(r["ndvi"])} for r in rows])["trend"]
+             for n, rows in series.items()}
+    trend = {n: t if t != "insufficient" else "stable" for n, t in trend.items()}
+    _section_header(pdf, _t(lang, "exec_summary"))
+    _kpi_row(pdf, [
+        (_t(lang, "declining_zones"), str(list(trend.values()).count("declining")), "#DC2626"),
+        (_t(lang, "stable_zones"), str(list(trend.values()).count("stable")), "#F59E0B"),
+        (_t(lang, "improving_zones"), str(list(trend.values()).count("improving")), "#16A34A"),
+    ])
+
+    _section_header(pdf, _t(lang, "zone_analysis"))
+    _table(pdf, [_t(lang, "name"), "Years", "NDVI first", "NDVI last", _t(lang, "trend")],
+           [[n[:28], f"{r[0]['year']}-{r[-1]['year']}", f"{r[0]['ndvi']:.3f}", f"{r[-1]['ndvi']:.3f}", _t(lang, trend[n])]
+            for n, r in series.items()], [62, 30, 28, 28, 32])
+
+    _section_header(pdf, _t(lang, "detailed_analysis"))
+    for name, rows in series.items():
+        _body_text(pdf, name, bold=True, size=10)
+        _body_text(pdf, "; ".join(f"{r['year']}: NDVI {r['ndvi']:.3f}, vegetated {r['cover']:.0f}%" for r in rows), size=9)
+        pdf.ln(2)
+    _body_text(pdf, "A straight line is fitted through every year's NDVI. The trend is 'declining' or 'improving' when "
+                    "that line changes by more than 0.02 NDVI over the period; otherwise 'stable'.", size=8)
+    _footer(pdf, lang)
     return pdf.output()

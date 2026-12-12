@@ -42,6 +42,15 @@ async def lifespan(app: FastAPI):
     import threading
     threading.Thread(target=_warm, daemon=True).start()
 
+    def _warm_encroachment():  # first-time analysis of each reserve, so the page opens fast
+        try:
+            from backend.services.encroachment import warm_cache
+            warm_cache()
+        except Exception as e:
+            logger.info(f"Encroachment warm-up skipped: {e}")
+
+    threading.Thread(target=_warm_encroachment, daemon=True).start()
+
     start_heatmap_worker()
     if os.environ.get("FIRMS_API_KEY"):
         start_firms_worker()

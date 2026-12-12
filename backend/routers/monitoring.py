@@ -4,10 +4,16 @@ import threading
 import uuid
 import time
 import logging
+import json
+from datetime import date
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 from backend.services.database import query, query_strict, execute, execute_returning, DatabaseUnavailable
-from backend.services.satellite_provider import get_provider, DemoProvider, SatelliteScanResult
+from backend.services.satellite_provider import (
+    get_provider, SatelliteScanResult, DATA_SOURCE_PREFIX, DATA_SOURCE, season_dates, validate_period,
+    EARLIEST_DATE, MAX_PERIOD_DAYS, CLOUD_FILTER_PCT,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/monitoring", tags=["monitoring"])
@@ -17,9 +23,36 @@ _scheduler_interval = 86400  # 24 hours
 
 
 class ScanRequest(BaseModel):
+    """Either two years (the default season of each is compared) or four exact dates."""
     zone_id: int
-    before_year: int = 2005
+    before_year: int = 2019
     after_year: int = 2025
+    before_start: date | None = None
+    before_end: date | None = None
+    after_start: date | None = None
+    after_end: date | None = None
+
+
+def _periods(req: ScanRequest) -> tuple[tuple[date, date], tuple[date, date], str | None]:
+    dates = (req.before_start, req.before_end, req.after_start, req.after_end)
+    if all(d is None for d in dates):
+        before, after, source = season_dates(req.before_year), season_dates(req.after_year), DATA_SOURCE
+    elif any(d is None for d in dates):
+        raise ValueError("Give all four dates: baseline start and end, comparison start and end.")
+    else:
+        before, after, source = (req.before_start, req.before_end), (req.after_start, req.after_end), None
+    validate_period(*before, "Baseline period")
+    validate_period(*after, "Comparison period")
+    if before == after:
+        raise ValueError("The baseline and comparison periods are the same. Pick two different periods.")
+    return before, after, source
+
+
+@router.get("/limits")
+def get_limits():
+    """Date rules the page checks before sending a scan."""
+    return {"earliest_date": EARLIEST_DATE.isoformat(), "max_period_days": MAX_PERIOD_DAYS,
+            "cloud_filter_pct": CLOUD_FILTER_PCT, "default_season": [d.isoformat() for d in season_dates(2000)]}
 
 
 @router.get("/history")
@@ -28,10 +61,12 @@ def get_scan_history(limit: int = Query(20, ge=1, le=100)):
         rows = query_strict(
             """SELECT s.id, s.zone_id, z.name as zone_name, z.type as zone_type,
                       s.before_year, s.after_year, s.severity, s.change_type, s.confidence,
-                      s.affected_area_ha, s.data_source, s.summary, s.created_at, s.ndvi_change
+                      s.affected_area_ha, s.data_source, s.summary, s.created_at, s.ndvi_change,
+                      s.before_ndvi, s.after_ndvi
                FROM monitoring_scans s JOIN zones z ON s.zone_id = z.id
+               WHERE s.data_source LIKE %s
                ORDER BY s.created_at DESC LIMIT %s""",
-            (limit,),
+            (DATA_SOURCE_PREFIX + "%", limit),
         )
     except DatabaseUnavailable:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
@@ -43,7 +78,7 @@ def get_scan_history(limit: int = Query(20, ge=1, le=100)):
             "change_type": r["change_type"], "confidence": r["confidence"],
             "affected_area_ha": r["affected_area_ha"], "data_source": r["data_source"],
             "summary": r["summary"], "created_at": r["created_at"].isoformat(),
-            "ndvi_change": r["ndvi_change"],
+            "ndvi_change": r["ndvi_change"], "before_ndvi": r["before_ndvi"], "after_ndvi": r["after_ndvi"],
         }
         for r in rows
     ]
@@ -51,13 +86,38 @@ def get_scan_history(limit: int = Query(20, ge=1, le=100)):
 
 @router.post("/scan")
 def run_scan(req: ScanRequest):
+    try:
+        before, after, source = _periods(req)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
     provider = get_provider()
-    result = provider.analyze_zone(req.zone_id, req.before_year, req.after_year)
+    if not provider.is_available():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Cannot log in to the Copernicus satellite service. Check the Sentinel Hub keys.")
+    result = provider.analyze_periods(req.zone_id, before, after, data_source=source)
     if result is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No vegetation data for this zone/period")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="No clear Sentinel-2 images were found for one of the periods (too cloudy or no "
+                                   "images). Try a longer period or a drier season, for example October to December.")
 
     _store_scan(result)
     return result.to_dict()
+
+
+@router.get("/ndvi-image")
+def ndvi_image(zone_id: int, start: date, end: date):
+    """PNG of the measured per-pixel median NDVI of a zone in one period."""
+    try:
+        validate_period(start, end, "Period")
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+    rows = query("SELECT ST_AsGeoJSON(geom) AS geojson FROM zones WHERE id = %s AND geom IS NOT NULL", (zone_id,))
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
+    png = get_provider().ndvi_image(json.loads(rows[0]["geojson"]), start, end)
+    if png is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No satellite picture for this period")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 _scan_jobs: dict[str, dict] = {}
@@ -86,7 +146,7 @@ def _run_scan_all(job_id: str, before_year: int, after_year: int) -> None:
 
 
 @router.post("/scan-all", status_code=status.HTTP_202_ACCEPTED)
-def scan_all_zones(before_year: int = 2005, after_year: int = 2025):
+def scan_all_zones(before_year: int = 2019, after_year: int = 2025):
     """Start a scan of all reserves in the background; poll GET /scan-all/{job_id}."""
     job_id = uuid.uuid4().hex
     with _scan_jobs_lock:
@@ -124,7 +184,7 @@ def start_monitoring_scheduler():
                 zones = query("SELECT id FROM zones WHERE type = 'reserve' AND geom IS NOT NULL")
                 provider = get_provider()
                 for z in zones:
-                    result = provider.analyze_zone(z["id"], 2005, 2025)
+                    result = provider.analyze_zone(z["id"], 2019, 2025)
                     if result:
                         _store_scan(result)
                 logger.info(f"Scheduled scan completed for {len(zones)} zones")
@@ -140,11 +200,12 @@ def start_monitoring_scheduler():
 def export_csv(zone_id: int = None):
     if zone_id:
         rows = query(
-            "SELECT * FROM monitoring_scans WHERE zone_id = %s ORDER BY created_at DESC",
-            (zone_id,),
+            "SELECT * FROM monitoring_scans WHERE zone_id = %s AND data_source LIKE %s ORDER BY created_at DESC",
+            (zone_id, DATA_SOURCE_PREFIX + "%"),
         )
     else:
-        rows = query("SELECT * FROM monitoring_scans ORDER BY created_at DESC LIMIT 100")
+        rows = query("SELECT * FROM monitoring_scans WHERE data_source LIKE %s ORDER BY created_at DESC LIMIT 100",
+                     (DATA_SOURCE_PREFIX + "%",))
 
     if not rows:
         return "No data"
@@ -163,15 +224,15 @@ def export_csv(zone_id: int = None):
 
 @router.get("/provider")
 def get_provider_info():
-    p = get_provider()
+    p = get_provider()  # shared provider: the login token is reused, so this is quick after the first call
     return {"name": p.get_source_name(), "available": p.is_available()}
 
 
 @router.get("/zone/{zone_id}")
 def get_zone_scans(zone_id: int):
     rows = query(
-        "SELECT * FROM monitoring_scans WHERE zone_id = %s ORDER BY created_at DESC LIMIT 10",
-        (zone_id,),
+        "SELECT * FROM monitoring_scans WHERE zone_id = %s AND data_source LIKE %s ORDER BY created_at DESC LIMIT 10",
+        (zone_id, DATA_SOURCE_PREFIX + "%"),
     )
     return [
         {
@@ -185,7 +246,7 @@ def get_zone_scans(zone_id: int):
 
 
 @router.get("/encroachment/{zone_id}")
-def detect_encroachment(zone_id: int, before_year: int = 2005, after_year: int = 2025):
+def detect_encroachment(zone_id: int, before_year: int = 2019, after_year: int = 2025):
     zone = query("SELECT name, type, area_ha FROM zones WHERE id = %s", (zone_id,))
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
@@ -222,7 +283,6 @@ def detect_encroachment(zone_id: int, before_year: int = 2005, after_year: int =
         "encroachment_risk": encroachment_risk,
         "risk_level": risk_level,
         "affected_area_ha": result.affected_area_ha,
-        "confidence": result.confidence,
         "change_type": result.change_type,
         "data_source": result.data_source,
         "evidence": {
@@ -232,7 +292,7 @@ def detect_encroachment(zone_id: int, before_year: int = 2005, after_year: int =
         },
         "summary": result.summary,
         "recommendation": (
-            "Immediate field verification required. High-confidence vegetation loss detected within protected area boundaries."
+            "Immediate field verification required. Large vegetation loss measured within protected area boundaries."
             if encroachment_risk == "high"
             else "Field inspection recommended. Moderate vegetation change detected. Verify against permitted activities."
             if encroachment_risk == "medium"

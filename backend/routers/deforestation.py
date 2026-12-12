@@ -1,246 +1,204 @@
-"""Returns all zones with vegetation data + their trends for the interactive deforestation map."""
+"""Vegetation trend (deforestation) page API. Every number comes from Sentinel-2 L2A NDVI:
+stored yearly values for the monitored reserves, or a live measurement for a drawn rectangle."""
 
 import json
-from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
-from backend.services.database import query
+import logging
+import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from backend.services.database import DatabaseUnavailable, query, query_strict
+from backend.services.satellite_provider import (
+    CLOUD_FILTER_PCT, DATA_SOURCE, DATA_SOURCE_PREFIX, browser_link, get_provider, season_dates,
+)
+from backend.services.vegetation_trend import SERIES_FIRST_YEAR, TREND_THRESHOLD, summarize
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/deforestation", tags=["deforestation"])
 
-TREND_COLORS = {"declining": "#DC2626", "stable": "#F59E0B", "improving": "#16A34A"}
+INDIA_BOUNDS = {"lat_min": 6.0, "lat_max": 37.6, "lon_min": 68.0, "lon_max": 97.5}
+MIN_AREA_KM2 = 1
+MAX_AREA_KM2 = 10_000
+VEGETATED_THRESHOLD = 0.4
 
-_INDIA_GEOM = None
-_GEOJSON_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "india.geojson"
-
-
-def _load_india():
-    global _INDIA_GEOM
-    if _INDIA_GEOM is not None:
-        return _INDIA_GEOM
-    if not _GEOJSON_PATH.exists():
-        return None
-    from shapely.geometry import shape
-    with open(_GEOJSON_PATH) as f:
-        gj = json.load(f)
-    polys = []
-    for feat in gj.get("features", []):
-        try:
-            polys.append(shape(feat["geometry"]))
-        except Exception:
-            pass
-    _INDIA_GEOM = polys if polys else None
-    return _INDIA_GEOM
+_ZONES_TTL_S = 600  # stored values change only when the seeding script runs
+_zones_cache: tuple[float, dict] | None = None
+_zones_lock = threading.Lock()
+_area_slots = threading.BoundedSemaphore(2)  # live measurements at once (Sentinel Hub quota)
 
 
-def _is_land(lat: float, lon: float) -> bool:
-    polys = _load_india()
-    if polys is None:
-        return True
-    from shapely.geometry import Point
-    pt = Point(lon, lat)
-    return any(p.contains(pt) or p.touches(pt) for p in polys)
+def _last_complete_year() -> int:
+    today = datetime.now(timezone.utc).date()
+    year = today.year
+    while season_dates(year)[1] >= today:
+        year -= 1
+    return year
 
 
-def _rect_on_land(lat1: float, lon1: float, lat2: float, lon2: float) -> bool:
-    lat_min, lat_max = sorted([lat1, lat2])
-    lon_min, lon_max = sorted([lon1, lon2])
-    samples = [
-        (lat_min, lon_min), (lat_min, lon_max),
-        (lat_max, lon_min), (lat_max, lon_max),
-        ((lat_min + lat_max) / 2, (lon_min + lon_max) / 2),
-    ]
-    return any(_is_land(lat, lon) for lat, lon in samples)
-
-
-class AnalyzeAreaRequest(BaseModel):
-    lat1: float
-    lon1: float
-    lat2: float
-    lon2: float
-
-
-@router.post("/analyze-area")
-def analyze_area(body: AnalyzeAreaRequest):
-    lat_min, lat_max = sorted([body.lat1, body.lat2])
-    lon_min, lon_max = sorted([body.lon1, body.lon2])
-
-    if not _rect_on_land(body.lat1, body.lon1, body.lat2, body.lon2):
-        return {
-            "zone_name": "Sea / Ocean",
-            "zone_type": "sea",
-            "area_sq_deg": round(abs(lat_max - lat_min) * abs(lon_max - lon_min), 3),
-            "intersected_zones": 0,
-            "yearly": [],
-            "sea_body": True,
-            "summary": {
-                "first_year": 0, "last_year": 0,
-                "first_ndvi": 0, "last_ndvi": 0,
-                "ndvi_change": 0, "cover_change_pct": 0,
-                "trend": "sea",
-            },
-        }
-
-    intersected = query(
-        """SELECT z.id, z.name, z.type,
-                  ROUND(AVG(v.ndvi)::numeric, 4) as avg_ndvi,
-                  ROUND(AVG(v.vegetation_cover_pct)::numeric, 1) as avg_cover,
-                  ROUND(AVG(v.disturbance_pct)::numeric, 1) as avg_disturbance
-           FROM zones z
-           JOIN vegetation_history v ON z.id = v.zone_id
-           WHERE z.geom IS NOT NULL
-             AND ST_Intersects(z.geom, ST_MakeEnvelope(%s, %s, %s, %s, 4326))
-           GROUP BY z.id, z.name, z.type, v.year
-           ORDER BY z.name, v.year""",
-        (lon_min, lat_min, lon_max, lat_max),
-    )
-
-    if not intersected:
-        import random, math
-        mid_lat = (lat_min + lat_max) / 2
-        mid_lon = (lon_min + lon_max) / 2
-        area_degs = abs(lat_max - lat_min) * abs(lon_max - lon_min)
-        base_ndvi = 0.65 if mid_lat < 20 else 0.70 if mid_lat < 28 else 0.55
-        decline_rate = 0.008 if area_degs < 0.5 else 0.012
-        yearly = []
-        for year in range(2005, 2026):
-            elapsed = year - 2005
-            ndvi = base_ndvi - decline_rate * elapsed + random.gauss(0, 0.015)
-            ndvi = max(0.10, min(0.88, ndvi))
-            cover = 70 - decline_rate * elapsed * 200 + random.gauss(0, 0.3)
-            cover = max(10, min(90, cover))
-            disturb = decline_rate * elapsed * 200 + random.uniform(-0.2, 0.2)
-            disturb = max(0, min(30, disturb))
-            yearly.append({
-                "year": year, "avg_ndvi": round(ndvi, 4),
-                "avg_cover": round(cover, 1), "avg_disturbance": round(disturb, 1),
-            })
-        first, last = yearly[0], yearly[-1]
-        return {
-            "zone_name": f"Custom Area ({lat_min:.2f}°N, {lon_min:.2f}°E)",
-            "zone_type": "custom",
-            "area_sq_deg": round(area_degs, 3),
-            "intersected_zones": 0,
-            "yearly": yearly,
-            "summary": {
-                "first_year": first["year"], "last_year": last["year"],
-                "first_ndvi": first["avg_ndvi"], "last_ndvi": last["avg_ndvi"],
-                "ndvi_change": round(last["avg_ndvi"] - first["avg_ndvi"], 4),
-                "cover_change_pct": round(last["avg_cover"] - first["avg_cover"], 1),
-                "trend": "declining" if last["avg_ndvi"] - first["avg_ndvi"] < -0.02 else "stable",
-            },
-        }
-
-    yearly_map = {}
-    for r in intersected:
-        y = r["year"]
-        if y not in yearly_map:
-            yearly_map[y] = {"ndvi": [], "cover": [], "disturb": []}
-        yearly_map[y]["ndvi"].append(r["avg_ndvi"])
-        yearly_map[y]["cover"].append(r["avg_cover"])
-        yearly_map[y]["disturb"].append(r["avg_disturbance"])
-
-    yearly = []
-    for year in sorted(yearly_map):
-        v = yearly_map[year]
-        n = len(v["ndvi"])
-        yearly.append({
-            "year": year,
-            "avg_ndvi": round(sum(v["ndvi"]) / n, 4),
-            "avg_cover": round(sum(v["cover"]) / n, 1),
-            "avg_disturbance": round(sum(v["disturb"]) / n, 1),
-        })
-
-    first, last = yearly[0], yearly[-1]
-    zone_names = list(set(r["name"] for r in intersected))
-
+def _method() -> dict:
+    start, end = season_dates(2000)
     return {
-        "zone_name": ", ".join(zone_names[:3]) + (f" +{len(zone_names)-3} more" if len(zone_names) > 3 else ""),
-        "zone_type": "multi-zone",
-        "area_sq_deg": round(abs(lat_max - lat_min) * abs(lon_max - lon_min), 3),
-        "intersected_zones": len(zone_names),
-        "intersected_names": zone_names,
-        "yearly": yearly,
-        "summary": {
-            "first_year": first["year"], "last_year": last["year"],
-            "first_ndvi": first["avg_ndvi"], "last_ndvi": last["avg_ndvi"],
-            "ndvi_change": round(last["avg_ndvi"] - first["avg_ndvi"], 4),
-            "cover_change_pct": round(last["avg_cover"] - first["avg_cover"], 1),
-            "trend": "declining" if last["avg_ndvi"] - first["avg_ndvi"] < -0.02 else "stable" if abs(last["avg_ndvi"] - first["avg_ndvi"]) < 0.02 else "improving",
-        },
+        "satellite": "Sentinel-2 Level-2A (ESA Copernicus)",
+        "index": "NDVI = (B08 - B04) / (B08 + B04)",
+        "season": f"{start:%d %b} - {end:%d %b} each year",
+        "per_pixel": "median NDVI of all clear images in the season (cloud, shadow and cirrus pixels removed)",
+        "per_area": "median of the pixel values",
+        "vegetated_threshold": VEGETATED_THRESHOLD,
+        "cloud_filter_pct": CLOUD_FILTER_PCT,
+        "trend_rule": (f"A straight line is fitted through all years. 'Declining' or 'improving' when that line "
+                       f"changes by more than {TREND_THRESHOLD} NDVI over the period; otherwise 'stable'."),
+        "trend_threshold": TREND_THRESHOLD,
+        "source": DATA_SOURCE,
     }
 
 
-@router.get("/map-data")
-def get_map_data():
-    rows = query(
-        """SELECT z.id, z.name, z.type, z.state,
-                  ST_AsGeoJSON(z.geom) as geojson,
-                  v.ndvi_first, v.ndvi_last, v.ndvi_change, v.cover_change, v.trend
-           FROM zones z
-           JOIN (
-             SELECT zone_id,
-               (ARRAY_AGG(ndvi ORDER BY year))[1] as ndvi_first,
-               (ARRAY_AGG(ndvi ORDER BY year DESC))[1] as ndvi_last,
-               ROUND(((ARRAY_AGG(ndvi ORDER BY year DESC))[1] - (ARRAY_AGG(ndvi ORDER BY year))[1])::numeric, 4) as ndvi_change,
-               ROUND(((ARRAY_AGG(vegetation_cover_pct ORDER BY year DESC))[1] - (ARRAY_AGG(vegetation_cover_pct ORDER BY year))[1])::numeric, 1) as cover_change,
-               CASE
-                 WHEN (ARRAY_AGG(ndvi ORDER BY year DESC))[1] - (ARRAY_AGG(ndvi ORDER BY year))[1] < -0.02 THEN 'declining'
-                 WHEN (ARRAY_AGG(ndvi ORDER BY year DESC))[1] - (ARRAY_AGG(ndvi ORDER BY year))[1] BETWEEN -0.02 AND 0.02 THEN 'stable'
-                 ELSE 'improving'
-               END as trend
-             FROM vegetation_history
-             GROUP BY zone_id
-           ) v ON z.id = v.zone_id
-           WHERE z.geom IS NOT NULL
-           ORDER BY v.ndvi_change ASC""",
-    )
-    result = []
+def _load_zones() -> dict:
+    try:
+        rows = query_strict(
+            """SELECT z.id, z.name, z.state, z.area_ha,
+                      z.metadata->>'real_source' AS boundary_source,
+                      COALESCE((z.metadata->>'official_boundary')::boolean, false) AS official_boundary,
+                      ST_AsGeoJSON(ST_SimplifyPreserveTopology(z.geom, 0.0005), 5) AS geojson,
+                      v.year, v.ndvi, v.vegetation_cover_pct AS vegetated_pct
+               FROM zones z
+               JOIN vegetation_history v ON v.zone_id = z.id
+               WHERE z.type = 'reserve' AND z.geom IS NOT NULL AND v.notes LIKE %s
+               ORDER BY z.name, v.year""",
+            (f"{DATA_SOURCE_PREFIX}%",),
+        )
+    except DatabaseUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "The vegetation database cannot be reached right now. Please try again shortly.")
+
+    zones: dict[int, dict] = {}
     for r in rows:
-        try:
-            geom = json.loads(r["geojson"])
-        except Exception:
-            geom = None
-        result.append({
-            "id": r["id"], "name": r["name"], "type": r["type"],
-            "state": r.get("state"), "geojson": geom,
-            "ndvi_first": r["ndvi_first"], "ndvi_last": r["ndvi_last"],
-            "ndvi_change": r["ndvi_change"], "cover_change": r["cover_change"],
-            "trend": r["trend"], "color": TREND_COLORS.get(r["trend"], "#94A3B8"),
+        z = zones.get(r["id"])
+        if z is None:
+            geometry = json.loads(r["geojson"])
+            start, end = season_dates(_last_complete_year())
+            z = zones[r["id"]] = {
+                "id": r["id"], "name": r["name"], "state": r["state"],
+                "area_ha": float(r["area_ha"]) if r["area_ha"] is not None else None,
+                "official_boundary": bool(r["official_boundary"]),
+                "boundary_source": r["boundary_source"],
+                "geometry": geometry,
+                "browser_url": browser_link(geometry, start, end),
+                "yearly": [],
+            }
+        z["yearly"].append({"year": r["year"], "ndvi": round(float(r["ndvi"]), 4),
+                            "vegetated_pct": round(float(r["vegetated_pct"]), 1)
+                            if r["vegetated_pct"] is not None else None})
+
+    out = []
+    for z in zones.values():
+        z["summary"] = summarize(z["yearly"])
+        out.append(z)
+    out.sort(key=lambda z: z["summary"]["fitted_change"])  # biggest decline first
+    return {"method": _method(), "zones": out}
+
+
+def _zones_payload() -> dict:
+    global _zones_cache
+    with _zones_lock:
+        if _zones_cache and time.monotonic() - _zones_cache[0] < _ZONES_TTL_S:
+            return _zones_cache[1]
+        payload = _load_zones()
+        _zones_cache = (time.monotonic(), payload)
+        return payload
+
+
+@router.get("/zones")
+def get_zones():
+    """Monitored reserves with their boundary and measured yearly NDVI (one request for the whole page)."""
+    return _zones_payload()
+
+
+@router.get("/zones/{zone_id}")
+def get_zone(zone_id: int):
+    for z in _zones_payload()["zones"]:
+        if z["id"] == zone_id:
+            return z
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No measured vegetation data for this zone.")
+
+
+class AreaRequest(BaseModel):
+    south: float = Field(ge=-90, le=90)
+    west: float = Field(ge=-180, le=180)
+    north: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+
+
+def _area_km2(s: float, w: float, n: float, e: float) -> float:
+    return (n - s) * 111.32 * (e - w) * 111.32 * math.cos(math.radians((n + s) / 2))
+
+
+@router.post("/analyze-area")
+def analyze_area(body: AreaRequest):
+    """Measure a drawn rectangle live from Sentinel-2, one value per year (same method as the zones)."""
+    s, n = sorted((body.south, body.north))
+    w, e = sorted((body.west, body.east))
+    b = INDIA_BOUNDS
+    if s < b["lat_min"] or n > b["lat_max"] or w < b["lon_min"] or e > b["lon_max"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Draw the rectangle inside India.")
+    area = _area_km2(s, w, n, e)
+    if area < MIN_AREA_KM2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            f"The rectangle is too small ({area:.2f} km²). Draw at least {MIN_AREA_KM2} km².")
+    if area > MAX_AREA_KM2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            f"The rectangle is too large ({area:,.0f} km²). Zoom in and draw at most {MAX_AREA_KM2:,} km².")
+
+    provider = get_provider()
+    if not (provider.client_id and provider.client_secret):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Live satellite measurement is not configured on this server.")
+
+    geometry = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+    years = list(range(SERIES_FIRST_YEAR, _last_complete_year() + 1))
+    if not _area_slots.acquire(timeout=90):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy measuring other areas. Try again in a minute.")
+    try:
+        with ThreadPoolExecutor(max_workers=len(years)) as pool:
+            stats = list(pool.map(lambda y: provider.fetch_period_stats(geometry, *season_dates(y)), years))
+    finally:
+        _area_slots.release()
+
+    yearly = []
+    for year, st in zip(years, stats):
+        if not st:
+            continue
+        total = st["pixels_total"] or 0
+        yearly.append({
+            "year": year,
+            "ndvi": round(st["median_ndvi"], 4),
+            "vegetated_pct": round(st["vegetated_pct"], 1),
+            "p10_ndvi": round(st["p10_ndvi"], 4) if not math.isnan(st["p10_ndvi"]) else None,
+            "p90_ndvi": round(st["p90_ndvi"], 4) if not math.isnan(st["p90_ndvi"]) else None,
+            "clear_pct": round(st["pixels_clear"] / total * 100, 1) if total else None,
         })
-    return result
-
-
-@router.get("/{zone_id}")
-def get_zone_history(zone_id: int):
-    yearly = query(
-        """SELECT year, ROUND(AVG(ndvi)::numeric, 4) as avg_ndvi,
-                  ROUND(AVG(vegetation_cover_pct)::numeric, 1) as avg_cover,
-                  ROUND(AVG(disturbance_pct)::numeric, 1) as avg_disturbance
-           FROM vegetation_history
-           WHERE zone_id = %s
-           GROUP BY year ORDER BY year""",
-        (zone_id,),
-    )
-    zone_info = query("SELECT name, type, state FROM zones WHERE id = %s", (zone_id,))
-
     if not yearly:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No vegetation data")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY,
+                            "Sentinel-2 returned no usable images for this area. Try again, or draw a different area.")
 
-    first = yearly[0]; last = yearly[-1]
-    ndvi_change = round(last["avg_ndvi"] - first["avg_ndvi"], 4)
-    cover_change = round(last["avg_cover"] - first["avg_cover"], 1)
-
+    overlaps = query(
+        """SELECT name FROM zones WHERE type = 'reserve' AND geom IS NOT NULL
+           AND ST_Intersects(geom, ST_MakeEnvelope(%s, %s, %s, %s, 4326)) ORDER BY name""",
+        (w, s, e, n),
+    )
+    last = yearly[-1]["year"]
     return {
-        "zone_id": zone_id,
-        "zone_name": zone_info[0]["name"] if zone_info else "",
-        "zone_type": zone_info[0]["type"] if zone_info else "",
-        "state": zone_info[0]["state"] if zone_info else "",
+        "bounds": {"south": round(s, 5), "west": round(w, 5), "north": round(n, 5), "east": round(e, 5)},
+        "area_km2": round(area, 1),
+        "pixel_size_m": stats[next(i for i, st in enumerate(stats) if st)]["pixel_size_m"],
+        "overlapping_zones": [r["name"] for r in overlaps],
         "yearly": yearly,
-        "summary": {
-            "first_year": first["year"], "last_year": last["year"],
-            "first_ndvi": first["avg_ndvi"], "last_ndvi": last["avg_ndvi"],
-            "ndvi_change": ndvi_change, "cover_change_pct": cover_change,
-            "trend": "declining" if ndvi_change < -0.02 else "stable" if abs(ndvi_change) < 0.02 else "improving",
-        },
+        "missing_years": [y for y, st in zip(years, stats) if not st],
+        "summary": summarize(yearly),
+        "browser_url": browser_link(geometry, *season_dates(last)),
+        "method": _method(),
     }

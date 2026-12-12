@@ -1,0 +1,197 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { api } from "@/lib/constants";
+import type { Overlay, Patch, Region } from "@/lib/encroachment";
+
+interface Props {
+  region: Region | null;
+  before: number | null;
+  after: number | null;
+  overlay: Overlay;
+  opacity: number;
+  /** Before/after swipe: divider position 0-1, or null when off. */
+  swipe: number | null;
+  analysed: boolean;
+  patches: Patch[];
+  showPatches: boolean;
+  selectedId: string | null;
+  focus: { id: string; n: number } | null;
+  point: { lat: number; lon: number } | null;
+  onPatchClick: (id: string) => void;
+  onMapClick: (lat: number, lon: number) => void;
+}
+
+const BASE = "https://server.arcgisonline.com/ArcGIS/rest/services";
+
+function tileUrl(region: string, before: number, after: number, overlay: Overlay, side?: "before" | "after"): string | null {
+  const p = `/api/v1/encroachment/${region}/tiles`;
+  const t = "{z}/{x}/{y}.png";
+  switch (overlay.kind) {
+    case "index": {
+      const year = (side ?? overlay.year) === "before" ? before : after;
+      return api(`${p}/index/${year}/${overlay.index}/${t}`);
+    }
+    case "delta":
+      return api(`${p}/delta/${before}/${after}/${overlay.index}/${t}`);
+    case "landcover":
+      return api(`${p}/class/${before}/${after}/${side ?? overlay.year}/${t}`);
+    case "change":
+      return api(`${p}/class/${before}/${after}/change/${t}`);
+    default:
+      return null;
+  }
+}
+
+export default function ChangeMap(props: Props) {
+  const { region, before, after, overlay, opacity, swipe, analysed, patches, showPatches, selectedId, focus, point } = props;
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const boundary = useRef<L.GeoJSON | null>(null);
+  const tiles = useRef<L.TileLayer[]>([]);
+  const patchLayer = useRef<L.GeoJSON | null>(null);
+  const byId = useRef(new Map<string, L.Path>());
+  const marker = useRef<L.CircleMarker | null>(null);
+  const cb = useRef(props);
+  useEffect(() => { cb.current = props; });
+
+  // Map, basemap and panes (once).
+  useEffect(() => {
+    if (!el.current) return;
+    const map = L.map(el.current, { zoomControl: false, minZoom: 5, maxZoom: 17, preferCanvas: true }).setView([23, 82], 5);
+    map.attributionControl.setPrefix(false);
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+    L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
+    L.tileLayer(`${BASE}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
+      maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics · Analysis: Sentinel-2 (ESA Copernicus)",
+    }).addTo(map);
+    for (const [name, z] of [["overlayBefore", 300], ["overlayAfter", 301], ["labels", 640]] as const) {
+      const pane = map.createPane(name);
+      pane.style.zIndex = String(z);
+      pane.style.pointerEvents = "none";
+    }
+    L.tileLayer(`${BASE}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { pane: "labels", maxZoom: 19, opacity: 0.8 }).addTo(map);
+    map.on("click", (e: L.LeafletMouseEvent) => cb.current.onMapClick(e.latlng.lat, e.latlng.lng));
+    mapRef.current = map;
+    const ids = byId.current;
+    return () => { map.remove(); mapRef.current = null; ids.clear(); };
+  }, []);
+
+  // Reserve boundary; fit to it when the region changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !region) return;
+    boundary.current?.remove();
+    boundary.current = null;
+    const [w, s, e, n] = region.bbox;
+    map.fitBounds([[s, w], [n, e]], { paddingTopLeft: [map.getSize().x > 900 ? 380 : 20, 90], paddingBottomRight: [map.getSize().x > 900 ? 300 : 20, 30] });
+    let alive = true;
+    fetch(`/gis/boundaries/${region.id}_boundary.geojson`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((gj) => {
+        if (!alive || !gj || mapRef.current !== map) return;
+        boundary.current = L.geoJSON(gj, {
+          interactive: false,
+          style: { color: "#FFFFFF", weight: 2.5, opacity: 0.95, fill: false, dashArray: region.official_boundary ? undefined : "8 6" },
+        }).addTo(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [region]);
+
+  // Overlay tiles (one layer, or two for the before/after swipe).
+  const swipeOn = swipe !== null;
+  useEffect(() => {
+    const map = mapRef.current;
+    tiles.current.forEach((t) => t.remove());
+    tiles.current = [];
+    if (!map || !region || before === null || after === null) return;
+    const needsAnalysis = overlay.kind === "landcover" || overlay.kind === "change";
+    if (needsAnalysis && !analysed) return;
+    const canSwipe = swipeOn && (overlay.kind === "index" || overlay.kind === "landcover");
+    const sides: ("before" | "after" | undefined)[] = canSwipe ? ["before", "after"] : [undefined];
+    tiles.current = sides.flatMap((side) => {
+      const url = tileUrl(region.id, before, after, overlay, side);
+      if (!url) return [];
+      return [L.tileLayer(url, {
+        pane: side === "before" ? "overlayBefore" : "overlayAfter",
+        opacity, maxZoom: 17, maxNativeZoom: 16, crossOrigin: true, keepBuffer: 4, updateWhenZooming: false,
+      }).addTo(map)];
+    });
+    // opacity is applied by its own effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [region, before, after, overlay, analysed, swipeOn]);
+
+  useEffect(() => { tiles.current.forEach((t) => t.setOpacity(opacity)); }, [opacity]);
+
+  // Swipe: clip the two overlay panes at the divider.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pb = map.getPane("overlayBefore")!, pa = map.getPane("overlayAfter")!;
+    const clear = () => { pb.style.clip = ""; pa.style.clip = ""; };
+    if (swipe === null) { clear(); return; }
+    const update = () => {
+      const nw = map.containerPointToLayerPoint([0, 0]);
+      const se = map.containerPointToLayerPoint(map.getSize());
+      const x = nw.x + map.getSize().x * swipe;
+      pb.style.clip = `rect(${nw.y}px, ${x}px, ${se.y}px, ${nw.x}px)`;
+      pa.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${x}px)`;
+    };
+    update();
+    map.on("move zoom resize", update);
+    return () => { map.off("move zoom resize", update); clear(); };
+  }, [swipe]);
+
+  // Change patches (canvas renderer: fast with thousands of polygons).
+  useEffect(() => {
+    const map = mapRef.current;
+    patchLayer.current?.remove();
+    patchLayer.current = null;
+    byId.current.clear();
+    if (!map || !showPatches || !patches.length) return;
+    // The map uses preferCanvas, so these polygons are drawn on one canvas.
+    const layer = L.geoJSON({ type: "FeatureCollection", features: patches } as GeoJSON.FeatureCollection, {
+      style: (f) => {
+        const p = (f as unknown as Patch).properties;
+        return { color: p.color, weight: 1.5, fillColor: p.color, fillOpacity: 0.35 };
+      },
+      onEachFeature: (f, l) => {
+        const p = (f as unknown as Patch).properties;
+        byId.current.set(p.id, l as L.Path);
+        l.bindTooltip(`<b>${p.label}</b><br/>${p.area_ha.toFixed(2)} ha${p.confidence ? ` · ${p.confidence} confidence` : ""}`, { sticky: true, direction: "top" });
+        l.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); cb.current.onPatchClick(p.id); });
+      },
+    }).addTo(map);
+    patchLayer.current = layer;
+  }, [patches, showPatches]);
+
+  // Highlight the selected patch.
+  useEffect(() => {
+    byId.current.forEach((l, id) => {
+      const sel = id === selectedId;
+      l.setStyle({ weight: sel ? 4 : 1.5, fillOpacity: sel ? 0.55 : 0.35, color: sel ? "#FFFFFF" : (l.options.fillColor as string) });
+      if (sel) l.bringToFront();
+    });
+  }, [selectedId, patches, showPatches]);
+
+  // Zoom to a patch picked from the list.
+  useEffect(() => {
+    const map = mapRef.current;
+    const l = focus && (byId.current.get(focus.id) as unknown as L.Polygon | undefined);
+    if (map && l) map.flyToBounds(l.getBounds(), { maxZoom: 16, padding: [120, 120], duration: 0.7 });
+  }, [focus]);
+
+  // Marker for the inspected point.
+  useEffect(() => {
+    const map = mapRef.current;
+    marker.current?.remove();
+    marker.current = map && point
+      ? L.circleMarker([point.lat, point.lon], { radius: 7, color: "#FFFFFF", weight: 2.5, fillColor: "#0EA5E9", fillOpacity: 1, interactive: false }).addTo(map)
+      : null;
+  }, [point]);
+
+  return <div ref={el} className="absolute inset-0 z-0 cursor-crosshair bg-slate-900" aria-label="Map of forest change" />;
+}

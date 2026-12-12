@@ -1,328 +1,171 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { m as motion, AnimatePresence } from "framer-motion";
-import {
-  Eye,
-  EyeOff,
-  Grid,
-  Layers,
-  ScanSearch,
-  ChevronRight,
-  Radar,
-  Satellite,
-} from "lucide-react";
-import { REGIONS } from "@/components/encroachment/encroachmentData";
-import type { RegionConfig } from "@/components/encroachment/encroachmentData";
-import RegionSelector from "@/components/encroachment/RegionSelector";
-import ChangeStatsPanel from "@/components/encroachment/ChangeStatsPanel";
-import type { AnalysisResult } from "@/components/encroachment/ChangeStatsPanel";
-import type { ChangeFeature } from "@/components/encroachment/EncroachmentMap";
-import LayerSwitcher, { type LayerKey } from "@/components/encroachment/LayerSwitcher";
-import YearSelector from "@/components/encroachment/YearSelector";
-import { api } from "@/lib/constants";
-import { LazyMotion, domMax } from "framer-motion";
+import { useEncroachmentAnalysis, useEncroachmentRegions, usePointInfo } from "@/hooks/useEncroachment";
+import Toolbar from "@/components/encroachment/Toolbar";
+import ResultsPanel from "@/components/encroachment/ResultsPanel";
+import LayerPanel from "@/components/encroachment/LayerPanel";
+import { PatchCard, PointCard } from "@/components/encroachment/InfoCard";
+import { DEFAULT_FILTERS, applyFilters, ha, type Filters, type Overlay, type Patch } from "@/lib/encroachment";
 
-// Leaflet must be loaded client-side only
-const EncroachmentMapInner = dynamic(
-  () => import("@/components/encroachment/EncroachmentMap"),
-  { ssr: false }
-);
+const ChangeMap = dynamic(() => import("@/components/encroachment/ChangeMap"), {
+  ssr: false,
+  loading: () => <div className="absolute inset-0 animate-pulse bg-slate-800" />,
+});
 
-// ── Constants ──────────────────────────────────────────────────────────────
+const NO_PATCHES: Patch[] = [];
 
-const DEFAULT_BEFORE = 2019;
-const DEFAULT_AFTER  = 2023;
-
-/** For Kukrail (multi-year screening), default to the 2021–2026 window */
-const KUKRAIL_DEFAULT_BEFORE = 2021;
-const KUKRAIL_DEFAULT_AFTER  = 2026;
-
-// ── Helpers ────────────────────────────────────────────────────────────────
-
-function buildIndexTileUrl(
-  region: string,
-  layer: LayerKey,
-  year: number
-): string | null {
-  // True Colour is the Esri World Imagery basemap supplied by the map itself.
-  // The locally generated rasters are index products, not RGB photographs.
-  if (layer === "truecolor") {
-    return null;
-  }
-  if (layer === "lc" || layer === "change") {
-    // These are served via the analysis result's feature layer, not a tile URL
-    return null;
-  }
-  // ndvi / evi / nbr / ndmi / bsi
-  return api(`/api/v1/encroachment/${region}/${year}/index/${layer}/{z}/{x}/{y}.png`);
+/** Draggable divider for the before/after comparison. */
+function SwipeHandle({ value, onChange, before, after }: { value: number; onChange: (v: number) => void; before: number; after: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const move = (clientX: number) => {
+    const box = ref.current?.parentElement?.getBoundingClientRect();
+    if (box) onChange(Math.min(0.97, Math.max(0.03, (clientX - box.left) / box.width)));
+  };
+  return (
+    <div ref={ref} className="pointer-events-none absolute inset-y-0 z-[5]" style={{ left: `${value * 100}%` }}>
+      <div className="absolute inset-y-0 -left-px w-0.5 bg-white shadow-[0_0_6px_rgba(0,0,0,.6)]" />
+      <div
+        role="slider"
+        aria-label="Before and after divider"
+        aria-valuenow={Math.round(value * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === "ArrowLeft") onChange(Math.max(0.03, value - 0.03)); if (e.key === "ArrowRight") onChange(Math.min(0.97, value + 0.03)); }}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.clientX); }}
+        className="pointer-events-auto absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none select-none items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-800 shadow-lg ring-1 ring-slate-300"
+      >
+        <span>◀ {before}</span><span className="text-slate-300">|</span><span>{after} ▶</span>
+      </div>
+    </div>
+  );
 }
 
-// ── Page component ─────────────────────────────────────────────────────────
-
 export default function EncroachmentPage() {
-  const [activeRegion, setActiveRegion]     = useState<RegionConfig>(REGIONS[0]);
-  const [beforeYear, setBeforeYear]         = useState(DEFAULT_BEFORE);
-  const [afterYear,  setAfterYear]          = useState(DEFAULT_AFTER);
-  const [availableYears, setAvailableYears] = useState<number[]>([DEFAULT_BEFORE, DEFAULT_AFTER]);
-  const [activeLayer, setActiveLayer]       = useState<LayerKey>("truecolor");
-  const [showEncroachment, setShowEncroachment] = useState(true);
-  const [showGrid, setShowGrid]             = useState(false);
-  const [panelOpen, setPanelOpen]           = useState(false);
-  const [analysis, setAnalysis]             = useState<AnalysisResult | null>(null);
-  const [changeFeatures, setChangeFeatures] = useState<ChangeFeature[]>([]);
-  const [analysisError, setAnalysisError]   = useState<string | null>(null);
-  const [analysisLoading, setAnalysisLoading] = useState(true);
+  const regionsQ = useEncroachmentRegions();
+  const regions = useMemo(() => regionsQ.data?.regions ?? [], [regionsQ.data]);
+  const [regionId, setRegionId] = useState<string | null>(null);
+  const region = regions.find((r) => r.id === regionId) ?? regions[0] ?? null;
+  const years = region?.years.map((y) => y.year) ?? [];
+  const [pair, setPair] = useState<{ region: string; before: number; after: number } | null>(null);
+  const before = pair && pair.region === region?.id ? pair.before : years[0] ?? null;
+  const after = pair && pair.region === region?.id ? pair.after : years[years.length - 1] ?? null;
 
-  const isKukrail = activeRegion.id === "kukrail";
+  const [overlay, setOverlay] = useState<Overlay>({ kind: "delta", index: "ndvi" });
+  const [opacity, setOpacity] = useState(0.75);
+  const [swipe, setSwipe] = useState<number | null>(null);
+  const [showPatches, setShowPatches] = useState(true);
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const [point, setPoint] = useState<{ lat: number; lon: number } | null>(null);
 
-  // ── Fetch available years per region ────────────────────────────────────
-  // Update availableYears AND clamp before/after in a single batched state
-  // update so the analysis effect only fires once (not twice) per region change.
-  useEffect(() => {
-    let cancelled = false;
-    fetch(api("/api/v1/encroachment/status"))
-      .then((r) => r.json())
-      .then((data) => {
-        if (cancelled) return;
-        const regionStatus = (data.regions as { id: string; available_years: number[] }[]).find(
-          (r) => r.id === activeRegion.id
-        );
-        if (regionStatus?.available_years?.length) {
-          const years = regionStatus.available_years;
-          // Batch all year-state updates together so only one analysis re-run fires
-          setAvailableYears(years);
-          setBeforeYear((prev) => (years.includes(prev) ? prev : years[0]));
-          setAfterYear((prev) => (years.includes(prev) ? prev : years[years.length - 1]));
-        }
-      })
-      .catch(() => {/* use defaults */});
-    return () => { cancelled = true; };
-  }, [activeRegion.id]);
+  const analysisQ = useEncroachmentAnalysis(region?.id ?? null, before, after);
+  const a = analysisQ.data;
+  const all = a?.features.features ?? NO_PATCHES;
+  const visible = useMemo(() => applyFilters(all, filters), [all, filters]);
+  const selected = selectedId ? all.find((f) => f.properties.id === selectedId)?.properties ?? null : null;
+  const pointQ = usePointInfo(region?.id ?? null, before, after, point);
 
-  // ── Run analysis when region/years change ───────────────────────────────
-  useEffect(() => {
-    const controller = new AbortController();
-    setAnalysisLoading(true);
-    setAnalysis(null);
-    setChangeFeatures([]);
-    setAnalysisError(null);
+  const resetSelection = () => { setSelectedId(null); setPoint(null); };
+  const chooseRegion = (id: string) => { setRegionId(id); setPair(null); setSwipe(null); resetSelection(); };
+  const chooseYears = (b: number, af: number) => { if (region && b < af) { setPair({ region: region.id, before: b, after: af }); resetSelection(); } };
+  const selectPatch = useCallback((id: string) => { setSelectedId(id); setPoint(null); }, []);
+  const focusPatch = useCallback((id: string) => { setSelectedId(id); setPoint(null); setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 })); }, []);
+  const clickMap = useCallback((lat: number, lon: number) => { setSelectedId(null); setPoint({ lat, lon }); }, []);
 
-    fetch(
-      api(`/api/v1/encroachment/${activeRegion.id}/analysis?before=${beforeYear}&after=${afterYear}`),
-      { signal: controller.signal }
-    )
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) {
-          throw new Error(
-            typeof body.detail === "object"
-              ? body.detail.message
-              : body.detail || "Unable to run analysis"
-          );
-        }
-        return body;
-      })
-      .then(
-        (result: AnalysisResult & { features: { features: ChangeFeature[] } }) => {
-          setAnalysis(result);
-          setChangeFeatures(result.features?.features ?? []);
-        }
-      )
-      .catch((err: Error) => {
-        if (err.name !== "AbortError") setAnalysisError(err.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setAnalysisLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [activeRegion.id, beforeYear, afterYear]);
-
-  const handleRegionSelect = useCallback((r: RegionConfig) => {
-    setActiveRegion(r);
-    setPanelOpen(false);
-    // Switch year defaults to match the region's analysis window
-    if (r.id === "kukrail") {
-      setBeforeYear(KUKRAIL_DEFAULT_BEFORE);
-      setAfterYear(KUKRAIL_DEFAULT_AFTER);
-      setAvailableYears([2021, 2022, 2023, 2024, 2025, 2026]);
-    } else {
-      setBeforeYear(DEFAULT_BEFORE);
-      setAfterYear(DEFAULT_AFTER);
-      setAvailableYears([DEFAULT_BEFORE, DEFAULT_AFTER]);
-    }
-  }, []);
-
-  // ── Derive the tile URL for the active layer ─────────────────────────────
-  const indexTileUrl = buildIndexTileUrl(activeRegion.id, activeLayer, afterYear);
-
-  // ── Status label ─────────────────────────────────────────────────────────
-  const statusLabel = analysisLoading
-    ? "Computing RF analysis…"
-    : analysis
-    ? `${beforeYear} → ${afterYear} · ${analysis.summary.candidate_area_ha.toFixed(1)} ha detected`
-    : "Imagery required";
+  const swipeAllowed = overlay.kind === "index" || overlay.kind === "landcover";
+  const swipeShown = swipe !== null && swipeAllowed;
+  const status = regionsQ.isError ? "Could not load the reserves."
+    : analysisQ.isFetching ? "Analysing…"
+    : analysisQ.isError ? "Analysis failed"
+    : a ? `${ha(a.summary.loss_inside_ha)} forest loss inside, ${a.summary.loss_patches_inside.toLocaleString("en-IN")} patches`
+    : "";
 
   return (
-    <LazyMotion features={domMax} strict>
-    <div className="relative h-[calc(100vh-64px)] w-full overflow-hidden bg-slate-900">
-
-      {/* ── Map ─────────────────────────────────────────────────────────── */}
-      <EncroachmentMapInner
-        region={activeRegion}
-        indexTileUrl={indexTileUrl}
-        showEncroachment={showEncroachment}
-        showGrid={showGrid}
-        changeFeatures={changeFeatures}
-        activeLayer={activeLayer}
-        beforeYear={beforeYear}
-        afterYear={afterYear}
+    <div className="relative h-[calc(100dvh-65px)] w-full overflow-clip bg-slate-900">
+      <ChangeMap
+        region={region}
+        before={before}
+        after={after}
+        overlay={overlay}
+        opacity={opacity}
+        swipe={swipeShown ? swipe : null}
+        analysed={!!a && !analysisQ.isFetching}
+        patches={visible}
+        showPatches={showPatches}
+        selectedId={selectedId}
+        focus={focus}
+        point={point}
+        onPatchClick={selectPatch}
+        onMapClick={clickMap}
       />
 
-      {/* ── Top bar ─────────────────────────────────────────────────────── */}
-      <div className="absolute inset-x-0 top-0 z-[700] h-[64px] bg-[#0F172A]/90 backdrop-blur-md flex items-center px-4 gap-3 shadow-xl">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500/15 ring-1 ring-orange-400/30">
-            <ScanSearch className="h-5 w-5 text-orange-400" />
-          </div>
-          <div>
-            <p className="text-[13px] font-black text-white leading-tight">
-              Encroachment Detection
-            </p>
-            <p className="text-[11px] text-white/40 tabular-nums">{statusLabel}</p>
-          </div>
+      {swipeShown && before !== null && after !== null && (
+        <SwipeHandle value={swipe!} onChange={setSwipe} before={before} after={after} />
+      )}
+
+      <div className="pointer-events-none absolute inset-4 z-10 flex flex-col gap-2">
+        <div className="flex">
+          <Toolbar
+            regions={regions}
+            region={region}
+            before={before}
+            after={after}
+            status={status}
+            busy={regionsQ.isPending || analysisQ.isFetching}
+            onRegion={chooseRegion}
+            onBefore={(y) => after !== null && chooseYears(y, after)}
+            onAfter={(y) => before !== null && chooseYears(before, y)}
+          />
         </div>
-
-        <div className="h-8 w-px bg-white/10 mx-1" />
-
-        {/* Pipeline badge */}
-        {isKukrail ? (
-          <div className="flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 ring-1 ring-amber-400/25">
-            <Radar className="h-3.5 w-3.5 text-amber-400" />
-            <span className="text-[11px] font-semibold text-amber-400">
-              Sentinel-2 · NDVI/NDBI · Dynamic World · 2021–2026
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 ring-1 ring-emerald-400/20">
-            <Satellite className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="text-[11px] font-semibold text-emerald-400">
-              Sentinel-2 · NDVI/EVI/NBR/NDMI/BSI · Random Forest
-            </span>
-          </div>
-        )}
-
-        <div className="ml-auto flex items-center gap-2">
-          {/* Toggle 400m Grid */}
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setShowGrid((v) => !v)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[12px] font-semibold shadow-sm ring-1 transition-all ${
-              showGrid
-                ? "bg-sky-500/90 text-white ring-sky-400/50"
-                : "bg-white/8 text-white/60 ring-white/10 hover:ring-white/20"
-            }`}
-          >
-            <Grid className="h-4 w-4" />
-            Grid {showGrid ? "On" : "Off"}
-          </motion.button>
-
-          {/* Toggle encroachment polygons */}
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setShowEncroachment((v) => !v)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[12px] font-semibold shadow-sm ring-1 transition-all ${
-              showEncroachment
-                ? "bg-red-500/90 text-white ring-red-400/50"
-                : "bg-white/8 text-white/60 ring-white/10 hover:ring-white/20"
-            }`}
-          >
-            {showEncroachment ? (
-              <Eye className="h-4 w-4" />
-            ) : (
-              <EyeOff className="h-4 w-4" />
-            )}
-            {showEncroachment ? "Encroachments On" : "Encroachments Off"}
-          </motion.button>
-
-          {/* Open report panel */}
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setPanelOpen((v) => !v)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[12px] font-semibold shadow-sm ring-1 transition-all ${
-              panelOpen
-                ? "bg-white text-slate-900 ring-white/80"
-                : "bg-white/8 text-white/60 ring-white/10 hover:ring-white/20"
-            }`}
-          >
-            <Layers className="h-4 w-4" />
-            Analysis Report
-            <ChevronRight
-              className={`h-4 w-4 transition-transform ${panelOpen ? "rotate-180" : ""}`}
+        <div className="flex min-h-0 flex-1 flex-col items-start gap-2 sm:flex-row sm:justify-between">
+          <div className="order-2 flex min-h-0 max-h-full max-w-full sm:order-1">
+            <ResultsPanel
+              regionId={region?.id ?? null}
+              analysis={a}
+              status={regionsQ.isError ? "error" : analysisQ.status}
+              fetching={analysisQ.isFetching && !!a}
+              error={regionsQ.error?.message ?? analysisQ.error?.message}
+              onRetry={() => (regionsQ.isError ? regionsQ.refetch() : analysisQ.refetch())}
+              filters={filters}
+              onFilters={setFilters}
+              visible={visible}
+              selectedId={selectedId}
+              onSelect={focusPatch}
             />
-          </motion.button>
+          </div>
+          <div className="order-1 sm:order-2">
+            <LayerPanel
+              overlay={overlay}
+              onOverlay={setOverlay}
+              opacity={opacity}
+              onOpacity={setOpacity}
+              swipe={swipeShown}
+              onSwipe={(on) => setSwipe(on ? 0.5 : null)}
+              showPatches={showPatches}
+              onShowPatches={setShowPatches}
+              legend={regionsQ.data?.legend}
+              before={before}
+              after={after}
+              analysed={!!a}
+            />
+          </div>
         </div>
       </div>
 
-      {/* ── Region selector (left, below top bar) ───────────────────────── */}
-      <RegionSelector
-        regions={REGIONS}
-        selected={activeRegion}
-        onSelect={handleRegionSelect}
-      />
-
-      {/* ── Year selector (right, below top bar) ────────────────────────── */}
-      <YearSelector
-        beforeYear={beforeYear}
-        afterYear={afterYear}
-        availableYears={availableYears}
-        onBeforeChange={setBeforeYear}
-        onAfterChange={setAfterYear}
-        loading={analysisLoading}
-      />
-
-      {/* ── Layer switcher (bottom-left) ─────────────────────────────────── */}
-      <LayerSwitcher
-        activeLayer={activeLayer}
-        onSelect={setActiveLayer}
-        activeYear={afterYear}
-        isKukrail={isKukrail}
-      />
-
-      {/* ── Loading progress overlay ─────────────────────────────────────── */}
-      <AnimatePresence>
-        {analysisLoading && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute bottom-44 right-5 z-[460] flex items-center gap-3 rounded-2xl bg-[#0F172A]/90 backdrop-blur-xl px-5 py-3 shadow-xl ring-1 ring-white/10"
-          >
-            <motion.div
-              className="h-5 w-5 rounded-full border-2 border-t-sky-400 border-white/20"
-              animate={{ rotate: 360 }}
-              transition={{ duration: 0.9, repeat: Infinity, ease: "linear" }}
-            />
-            <span className="text-[12px] text-white/70">
-              Running pipeline…
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Analysis report panel ───────────────────────────────────────── */}
-      <ChangeStatsPanel
-        region={activeRegion}
-        open={panelOpen}
-        onClose={() => setPanelOpen(false)}
-        analysis={analysis}
-        loading={analysisLoading}
-        error={analysisError}
-        isKukrail={isKukrail}
-      />
+      {(selected || point) && before !== null && after !== null && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center sm:inset-x-auto sm:right-20">
+          {selected ? (
+            <PatchCard p={selected} before={before} after={after} onClose={() => setSelectedId(null)} />
+          ) : point ? (
+            <PointCard at={point} info={pointQ.data} loading={pointQ.isFetching} error={pointQ.error?.message} before={before} after={after} onClose={() => setPoint(null)} />
+          ) : null}
+        </div>
+      )}
     </div>
-    </LazyMotion>
   );
 }

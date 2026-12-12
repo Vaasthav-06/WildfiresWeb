@@ -1,139 +1,121 @@
-"""Encroachment detection API router.
+"""Encroachment (forest change) API.
 
-Endpoints
----------
-GET  /api/v1/encroachment/status
-GET  /api/v1/encroachment/{region}/analysis?before=2019&after=2023
-GET  /api/v1/encroachment/{region}/imagery/{year}/{z}/{x}/{y}.png
-GET  /api/v1/encroachment/{region}/{year}/index/{layer}/{z}/{x}/{y}.png
+GET /api/v1/encroachment/regions                                   reserves, years, colour scales, method
+GET /api/v1/encroachment/{region}/analysis?before=&after=          change statistics and patches (cached)
+GET /api/v1/encroachment/{region}/export.geojson|export.csv?...    patches for GIS / spreadsheets
+GET /api/v1/encroachment/{region}/point?before=&after=&lat=&lon=   measured values of one pixel
+GET /api/v1/encroachment/{region}/tiles/index/{year}/{index}/{z}/{x}/{y}.png
+GET /api/v1/encroachment/{region}/tiles/delta/{before}/{after}/{index}/{z}/{x}/{y}.png
+GET /api/v1/encroachment/{region}/tiles/class/{before}/{after}/{kind}/{z}/{x}/{y}.png   kind: before, after, change
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Response
+import csv
+import io
 import json
+from typing import Literal
 
-from backend.services.encroachment import (
-    ImageryUnavailable,
-    analyse,
-    available_years,
-    imagery_tile,
-)
-from backend.services.index_tile import (
-    LC_PALETTE,
-    CHANGE_PALETTE,
-    INDEX_BAND,
-    render_index_tile,
-)
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+
+from backend.services import encroachment as enc
+from backend.services import encroachment_tiles as tiles
 
 router = APIRouter(prefix="/api/v1/encroachment", tags=["encroachment"])
-REGIONS = ("laisong", "corbett", "jyotikuchi", "similipal", "kukrail")
 
-VALID_LAYERS = set(INDEX_BAND.keys())   # ndvi, evi, nbr, ndmi, bsi
+Index = Literal["ndvi", "evi", "nbr", "ndmi", "bsi"]
+TILE_HEADERS = {"Cache-Control": "public, max-age=604800"}
 
 
-@router.get("/status")
-def status():
-    return {
-        "regions": [
-            {"id": region, "available_years": available_years(region)}
-            for region in REGIONS
-        ],
-        "index_layers": list(VALID_LAYERS),
-    }
+def _check(region: str, *years: int) -> None:
+    have = enc._rasters().get(region)
+    if not have:
+        raise HTTPException(404, "Unknown region.")
+    missing = [y for y in years if y not in have]
+    if missing:
+        raise HTTPException(404, f"No satellite composite for {region} in {', '.join(map(str, missing))}. "
+                                 f"Available: {', '.join(map(str, sorted(have)))}.")
+
+
+def _run_json(region: str, before: int, after: int) -> bytes:
+    _check(region, before, after)
+    try:
+        return enc.analyse_json(region, before, after)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except enc.ImageryUnavailable as e:
+        raise HTTPException(424, str(e)) from e
+
+
+def _run(region: str, before: int, after: int) -> dict:
+    return json.loads(_run_json(region, before, after))
+
+
+@router.get("/regions")
+def get_regions():
+    return {"regions": enc.regions(), "legend": tiles.legend(), "method": enc.method()}
 
 
 @router.get("/{region}/analysis")
-def get_analysis(region: str, before: int = Query(...), after: int = Query(...)):
-    if region not in REGIONS:
-        raise HTTPException(404, "Unknown case-study region")
-    try:
-        return analyse(region, before, after)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except ImageryUnavailable as exc:
-        raise HTTPException(
-            424,
-            {
-                "status": "imagery_unavailable",
-                "message": str(exc),
-                "available_years": available_years(region),
-            },
-        ) from exc
+def get_analysis(request: Request, region: str, before: int = Query(...), after: int = Query(...)):
+    headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding"}
+    body = _run_json(region, before, after)  # validates and computes if needed
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(enc.analyse_gzip(region, before, after), media_type="application/json",
+                        headers={**headers, "Content-Encoding": "gzip"})
+    return Response(body, media_type="application/json", headers=headers)
 
 
-@router.get("/{region}/export")
-def export_analysis(region: str, before: int = Query(...), after: int = Query(...)):
-    """Export encroachment candidates as GeoJSON."""
-    if region not in REGIONS:
-        raise HTTPException(404, "Unknown case-study region")
-    try:
-        data = analyse(region, before, after)
-        geojson = {
-            "type": "FeatureCollection",
-            "features": data["features"]
-        }
-        return Response(
-            content=json.dumps(geojson),
-            media_type="application/geo+json",
-            headers={
-                "Content-Disposition": f'attachment; filename="{region}_encroachment_{before}_{after}.geojson"'
-            }
-        )
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except ImageryUnavailable as exc:
-        raise HTTPException(424, str(exc)) from exc
+@router.get("/{region}/export.geojson")
+def export_geojson(region: str, before: int = Query(...), after: int = Query(...)):
+    data = _run(region, before, after)
+    body = {"type": "FeatureCollection", "name": f"{region} {before}-{after} forest change",
+            "source": "Sentinel-2 L2A yearly composites; see the method on the encroachment page",
+            "features": data["features"]["features"]}
+    return Response(json.dumps(body), media_type="application/geo+json", headers={
+        "Content-Disposition": f'attachment; filename="{region}_change_{before}_{after}.geojson"'})
 
 
-@router.get("/{region}/imagery/{year}/{z}/{x}/{y}.png")
-def get_imagery_tile(region: str, year: int, z: int, x: int, y: int):
-    if region not in REGIONS:
-        raise HTTPException(404, "Unknown case-study region")
-    try:
-        tile = imagery_tile(region, year, z, x, y)
-        return Response(
-            tile,
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
-    except ImageryUnavailable as exc:
-        raise HTTPException(404, str(exc)) from exc
+@router.get("/{region}/export.csv")
+def export_csv(region: str, before: int = Query(...), after: int = Query(...)):
+    data = _run(region, before, after)
+    cols = ["id", "label", "zone", "area_ha", "pixels", "lat", "lon", "confidence", "agreement",
+            "lc_before", "lc_after", "ndvi_before", "ndvi_after", "d_ndvi", "d_nbr", "d_bsi", "inside_pct"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for f in data["features"]["features"]:
+        p = f["properties"]
+        w.writerow([p.get(c) for c in cols])
+    return Response(buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{region}_change_{before}_{after}.csv"'})
 
 
-@router.get("/{region}/{year}/index/{layer}/{z}/{x}/{y}.png")
-def get_index_tile(
-    region: str,
-    year: int,
-    layer: str,
-    z: int,
-    x: int,
-    y: int,
-):
-    """Serve a 256×256 RGBA PNG colourmap tile for a single index band.
+@router.get("/{region}/point")
+def get_point(region: str, before: int, after: int, lat: float = Query(..., ge=-90, le=90),
+              lon: float = Query(..., ge=-180, le=180)):
+    _check(region, before, after)
+    return enc.point(region, before, after, lat, lon)
 
-    ``layer`` must be one of: ndvi, evi, nbr, ndmi, bsi.
-    """
-    if region not in REGIONS:
-        raise HTTPException(404, "Unknown case-study region")
-    if layer not in VALID_LAYERS:
-        raise HTTPException(
-            400,
-            f"Unknown layer '{layer}'. Valid layers: {sorted(VALID_LAYERS)}",
-        )
-    try:
-        tile = render_index_tile(region, year, layer, z, x, y)
-        if not tile:
-            return Response(
-                b"",
-                media_type="image/png",
-                headers={"Cache-Control": "public, max-age=3600"},
-            )
-        return Response(
-            tile,
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
-    except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(500, f"Tile rendering failed: {exc}") from exc
+
+def _png(data: bytes, cache: bool = True) -> Response:
+    return Response(data, media_type="image/png", headers=TILE_HEADERS if cache else {"Cache-Control": "no-store"})
+
+
+@router.get("/{region}/tiles/index/{year}/{index}/{z}/{x}/{y}.png")
+def get_index_tile(region: str, year: int, index: Index, z: int, x: int, y: int):
+    _check(region, year)
+    return _png(tiles.index_tile(region, year, index, z, x, y))
+
+
+@router.get("/{region}/tiles/delta/{before}/{after}/{index}/{z}/{x}/{y}.png")
+def get_delta_tile(region: str, before: int, after: int, index: Index, z: int, x: int, y: int):
+    _check(region, before, after)
+    return _png(tiles.delta_tile(region, before, after, index, z, x, y))
+
+
+@router.get("/{region}/tiles/class/{before}/{after}/{kind}/{z}/{x}/{y}.png")
+def get_class_tile(region: str, before: int, after: int, kind: Literal["before", "after", "change"], z: int, x: int, y: int):
+    _check(region, before, after)
+    png = tiles.class_tile(region, before, after, kind, z, x, y)
+    # Not analysed yet: blank tile that the browser must not keep.
+    return _png(png, cache=True) if png is not None else _png(tiles.EMPTY, cache=False)

@@ -23,3 +23,7 @@ data/imagery/**/*.tiff
 *.aux
 *.log
 *.out
+
+# runtime cache and local backups
+data/cache/
+data/backup_*/

@@ -68,36 +68,6 @@ _WC_REMAP: dict[int, int] = {
     60: 3, 70: -1, 80: 4, 90: 5, 95: 0, 100: 5,
 }
 
-# Change class definitions (used by change_classify)
-CHANGE_CLASSES = [
-    "No significant change",        # 0
-    "Forest degradation",           # 1
-    "Deforestation/clearing",       # 2
-    "New agriculture",              # 3
-    "New settlement/construction",  # 4
-    "Burn disturbance",             # 5
-]
-
-# Colour palettes (RGBA uint8 tuples) used by the tile renderer
-LC_PALETTE: dict[int, tuple[int, int, int, int]] = {
-    0: (34,  139, 34,  220),   # Forest
-    1: (255, 215, 0,   220),   # Agriculture
-    2: (210, 105, 30,  220),   # Settlement
-    3: (194, 178, 128, 220),   # Bare soil
-    4: (30,  144, 255, 220),   # Water
-    5: (144, 238, 144, 220),   # Other veg
-}
-
-CHANGE_PALETTE: dict[int, tuple[int, int, int, int]] = {
-    0:   (0,   0,   0,   0),   # No change
-    1:   (255, 165, 0,   220), # Degradation
-    2:   (220, 20,  60,  230), # Deforestation
-    3:   (255, 255, 0,   220), # New agriculture
-    4:   (128, 0,   128, 220), # New settlement
-    5:   (139, 0,   0,   230), # Burn
-    255: (0,   0,   0,   0),   # Nodata
-}
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _feature_stack(bands: np.ndarray) -> np.ndarray:
@@ -317,65 +287,6 @@ def predict(clf: Any, bands: np.ndarray) -> np.ndarray:
         result[valid_idx] = preds
 
     return result.reshape(h, w)
-
-
-# ── Change classification ─────────────────────────────────────────────────────
-
-def change_classify(
-    lc_before: np.ndarray,
-    lc_after: np.ndarray,
-    deltas: dict[str, np.ndarray],
-) -> np.ndarray:
-    """Assign a change class to each pixel.
-
-    Parameters
-    ----------
-    lc_before, lc_after : (H, W) int8 arrays of land-cover class indices
-    deltas : dict of delta index arrays (ndvi, nbr, ndmi, evi, bsi)
-
-    Returns
-    -------
-    (H, W) uint8 array of change class indices (see CHANGE_CLASSES)
-    """
-    h, w = lc_before.shape
-    result = np.zeros((h, w), dtype=np.uint8)  # default: no change
-
-    d_ndvi = deltas.get("ndvi", np.zeros((h, w)))
-    d_nbr  = deltas.get("nbr",  np.zeros((h, w)))
-    d_ndmi = deltas.get("ndmi", np.zeros((h, w)))
-    d_evi  = deltas.get("evi",  np.zeros((h, w)))
-    d_bsi  = deltas.get("bsi",  np.zeros((h, w)))
-
-    was_forest = lc_before == 0
-    now_not_forest = lc_after != 0
-    now_agri = lc_after == 1
-    now_settle = lc_after == 2
-
-    # Burn disturbance: high NBR loss, regardless of class
-    burn = d_nbr >= 0.20
-    result[burn] = 5
-
-    # New settlement
-    new_settle = ~was_forest & now_settle & (d_bsi >= 0.08)
-    result[new_settle] = 4
-
-    # Forest → agriculture
-    deforest_agri = was_forest & now_agri & (d_ndvi >= 0.15)
-    result[deforest_agri] = 3
-
-    # Full deforestation / clearing
-    deforest = was_forest & now_not_forest & (d_ndvi >= 0.20) & (~now_agri)
-    result[deforest] = 2
-
-    # Forest degradation (still forest class but significant NDVI loss)
-    degradation = was_forest & (~now_not_forest) & (d_ndvi >= 0.10)
-    result[degradation] = 1
-
-    # Mask nodata
-    nodata = (lc_before < 0) | (lc_after < 0)
-    result[nodata] = 255  # sentinel for nodata
-
-    return result
 
 
 # ── WorldCover sample extraction via Earth Engine ─────────────────────────────

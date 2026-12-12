@@ -168,22 +168,37 @@ def init_schema():
         pool.putconn(conn)
 
 
+def _fetch(pool, sql: str, params: tuple) -> list[dict]:
+    """Run a SELECT; if the server had dropped the pooled connection, retry on a new one."""
+    for attempt in (1, 2, 3):  # the pool keeps up to 2 idle connections, both may be dead
+        conn = pool.getconn()
+        try:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(sql, params)
+                rows = [dict(r) for r in cur.fetchall()]
+            conn.commit()
+            pool.putconn(conn)
+            return rows
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            pool.putconn(conn, close=True)
+            if attempt == 3:
+                raise
+        except Exception:
+            conn.rollback()
+            pool.putconn(conn)
+            raise
+
+
 def query(sql: str, params: tuple = None) -> list[dict]:
     """Run a SELECT query and return results as list of dicts."""
     pool = get_pool()
     if pool is None:
         return []
-    conn = pool.getconn()
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(sql, params)
-            rows = cur.fetchall()
-            return [dict(r) for r in rows]
+        return _fetch(pool, sql, params)
     except Exception as e:
         logger.error(f"Query failed: {e}")
         return []
-    finally:
-        pool.putconn(conn)
 
 
 class DatabaseUnavailable(Exception):
@@ -195,17 +210,11 @@ def query_strict(sql: str, params: tuple = None) -> list[dict]:
     pool = get_pool()
     if pool is None:
         raise DatabaseUnavailable("Database not configured or unreachable")
-    conn = pool.getconn()
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(sql, params)
-            return [dict(r) for r in cur.fetchall()]
+        return _fetch(pool, sql, params)
     except Exception as e:
-        conn.rollback()
         logger.error(f"Query failed: {e}")
         raise DatabaseUnavailable(str(e)) from e
-    finally:
-        pool.putconn(conn)
 
 
 def execute(sql: str, params: tuple = None) -> int:
