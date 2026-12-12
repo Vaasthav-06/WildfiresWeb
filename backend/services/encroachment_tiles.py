@@ -59,9 +59,13 @@ _LUTS = {k: _lut(stops) for k, (_, stops) in SCALES.items()}
 _DELTA_LUT = _lut(_DELTA, 230)
 
 
+TILE_VERSION = "2"  # bump when colours or rendering change; the page adds it to tile URLs
+
+
 def legend() -> dict:
     """Colour scales, for the page's legend (same numbers as the tiles)."""
     return {
+        "tile_version": TILE_VERSION,
         "index": {k: {"min": r[0], "max": r[1], "stops": s} for k, (r, s) in SCALES.items()},
         "delta": {"range": DELTA_RANGE, "floor": DELTA_FLOOR, "stops": _DELTA},
         "land_cover": [{"class": n, "color": LC_COLORS[n]} for n in CLASS_NAMES],

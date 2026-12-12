@@ -46,6 +46,12 @@ export function PatchCard({ p, before, after, onClose }: { p: PatchProps; before
           <div key={k} className="flex gap-2"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="tabular-nums text-slate-800">{v}</dd></div>
         ))}
       </dl>
+      {p.class === "water" && (
+        <p className="mb-2.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11.5px] leading-snug text-sky-800">
+          Water was present here in one of the years (a reservoir, wetland or river that rises and falls). This is not counted
+          as forest loss. Land-cover labels are less reliable on ground that is sometimes under water.
+        </p>
+      )}
       <Links lat={p.lat} lon={p.lon} before={before} after={after} />
       <p className="mt-2 text-[10.5px] leading-snug text-slate-400">A candidate from satellite data. Check the images or visit the site before acting on it.</p>
     </div>

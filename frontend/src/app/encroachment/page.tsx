@@ -95,6 +95,8 @@ export default function EncroachmentPage() {
         opacity={opacity}
         swipe={swipeShown ? swipe : null}
         analysed={!!a && !analysisQ.isFetching}
+        tileVersion={regionsQ.data?.legend.tile_version ?? "0"}
+        analysisVersion={a?.version ?? "0"}
         patches={visible}
         showPatches={showPatches}
         selectedId={selectedId}

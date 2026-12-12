@@ -20,7 +20,8 @@ export function useEncroachmentAnalysis(region: string | null, before: number | 
   return useQuery({
     queryKey: ["encroachment", "analysis", region, before, after],
     queryFn: ({ signal }) =>
-      fetchJson<Analysis>(api(`/api/v1/encroachment/${region}/analysis?before=${before}&after=${after}`), { timeoutMs: 180_000, signal }),
+      // `r=2`: skips copies cached by browsers before responses were revalidated (ETag).
+      fetchJson<Analysis>(api(`/api/v1/encroachment/${region}/analysis?before=${before}&after=${after}&r=2`), { timeoutMs: 180_000, signal }),
     enabled: !!region && before !== null && after !== null && before < after,
     staleTime: Infinity,
     gcTime: 15 * 60_000,

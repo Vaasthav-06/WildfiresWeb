@@ -15,6 +15,8 @@ interface Props {
   /** Before/after swipe: divider position 0-1, or null when off. */
   swipe: number | null;
   analysed: boolean;
+  tileVersion: string;
+  analysisVersion: string;
   patches: Patch[];
   showPatches: boolean;
   selectedId: string | null;
@@ -26,27 +28,29 @@ interface Props {
 
 const BASE = "https://server.arcgisonline.com/ArcGIS/rest/services";
 
-function tileUrl(region: string, before: number, after: number, overlay: Overlay, side?: "before" | "after"): string | null {
+/** Tile URL; `v` makes browsers fetch new tiles when the data or rendering changes. */
+function tileUrl(region: string, before: number, after: number, overlay: Overlay, v: { tiles: string; analysis: string },
+  side?: "before" | "after"): string | null {
   const p = `/api/v1/encroachment/${region}/tiles`;
   const t = "{z}/{x}/{y}.png";
   switch (overlay.kind) {
     case "index": {
       const year = (side ?? overlay.year) === "before" ? before : after;
-      return api(`${p}/index/${year}/${overlay.index}/${t}`);
+      return api(`${p}/index/${year}/${overlay.index}/${t}?v=${v.tiles}`);
     }
     case "delta":
-      return api(`${p}/delta/${before}/${after}/${overlay.index}/${t}`);
+      return api(`${p}/delta/${before}/${after}/${overlay.index}/${t}?v=${v.tiles}`);
     case "landcover":
-      return api(`${p}/class/${before}/${after}/${side ?? overlay.year}/${t}`);
+      return api(`${p}/class/${before}/${after}/${side ?? overlay.year}/${t}?v=${v.tiles}.${v.analysis}`);
     case "change":
-      return api(`${p}/class/${before}/${after}/change/${t}`);
+      return api(`${p}/class/${before}/${after}/change/${t}?v=${v.tiles}.${v.analysis}`);
     default:
       return null;
   }
 }
 
 export default function ChangeMap(props: Props) {
-  const { region, before, after, overlay, opacity, swipe, analysed, patches, showPatches, selectedId, focus, point } = props;
+  const { region, before, after, overlay, opacity, swipe, analysed, tileVersion, analysisVersion, patches, showPatches, selectedId, focus, point } = props;
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const boundary = useRef<L.GeoJSON | null>(null);
@@ -113,7 +117,7 @@ export default function ChangeMap(props: Props) {
     const canSwipe = swipeOn && (overlay.kind === "index" || overlay.kind === "landcover");
     const sides: ("before" | "after" | undefined)[] = canSwipe ? ["before", "after"] : [undefined];
     tiles.current = sides.flatMap((side) => {
-      const url = tileUrl(region.id, before, after, overlay, side);
+      const url = tileUrl(region.id, before, after, overlay, { tiles: tileVersion, analysis: analysisVersion }, side);
       if (!url) return [];
       return [L.tileLayer(url, {
         pane: side === "before" ? "overlayBefore" : "overlayAfter",
@@ -122,7 +126,7 @@ export default function ChangeMap(props: Props) {
     });
     // opacity is applied by its own effect
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [region, before, after, overlay, analysed, swipeOn]);
+  }, [region, before, after, overlay, analysed, swipeOn, tileVersion, analysisVersion]);
 
   useEffect(() => { tiles.current.forEach((t) => t.setOpacity(opacity)); }, [opacity]);
 

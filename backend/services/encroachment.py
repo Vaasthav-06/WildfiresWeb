@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGERY_DIR = ROOT / "data" / "imagery"
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 CACHE_DIR = ROOT / "data" / "cache" / "encroachment"
-ALGO_VERSION = "4"  # bump when the method changes; old cache entries are then ignored
+ALGO_VERSION = "7"  # bump when the method changes; old cache entries are then ignored
 
 INDICES = ("ndvi", "evi", "nbr", "ndmi", "bsi")
 RING_M = 1000          # width of the ring around the boundary that is also analysed
@@ -62,7 +62,11 @@ CHANGE_CLASSES = [
     ("built", "New built-up area", "#A21CAF", True),
     ("burn", "Burn scar", "#7F1D1D", True),
     ("regrowth", "Vegetation regrowth", "#16A34A", False),
+    ("water", "Water-level change", "#0284C7", False),
 ]
+WATER_CHANGE = 7
+# A pixel counts as water in a year when its NDVI is below this (open water is negative).
+WATER_NDVI = 0.0
 NODATA = 255
 
 
@@ -178,6 +182,11 @@ def method() -> dict:
         "land_cover": ("Random Forest per region (200 trees) trained on ESA WorldCover 2021 (v200) labels sampled "
                        "inside the study area, applied to both years."),
         "change_rules": [
+            ("Water-level change (checked first, never counted as forest loss): the pixel or a neighbour is water in "
+             "any year with images (NDVI below 0), is classified as water in either compared year, or lies inside an "
+             "OpenStreetMap water body, and it changed. "
+             "Reservoirs, wetlands and rivers rise and fall between years; ground that dries out grows plants and "
+             "then floods again, which would otherwise look like forest loss or a burn."),
             "New built-up area: settlement in the later year, not before, with bare soil up or greenness down.",
             "Forest cleared: forest before, not forest or farmland after, NDVI down by at least 0.20.",
             "Forest to farmland: forest before, farmland after, NDVI down by at least 0.15.",
@@ -265,7 +274,22 @@ def _classify(clf, bands: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return out
 
 
-def _change_map(lcb, lca, before, after, valid) -> tuple[np.ndarray, np.ndarray]:
+def _osm_water(region: str, shape_, transform) -> np.ndarray:
+    """Pixels inside OpenStreetMap water bodies (lakes, reservoirs, ponds) of the region."""
+    from rasterio.features import geometry_mask
+    path = BOUNDARY_DIR.parent / f"{region}_layers.geojson"
+    try:
+        feats = json.loads(path.read_text("utf-8"))["features"]
+    except Exception:
+        return np.zeros(shape_, dtype=bool)
+    geoms = [f["geometry"] for f in feats if f.get("properties", {}).get("layer_type") == "water"
+             and f.get("geometry", {}).get("type") in ("Polygon", "MultiPolygon")]
+    if not geoms:
+        return np.zeros(shape_, dtype=bool)
+    return geometry_mask(geoms, out_shape=shape_, transform=transform, invert=True)
+
+
+def _change_map(lcb, lca, before, after, valid, osm_water) -> tuple[np.ndarray, np.ndarray]:
     """(change class per pixel, number of agreeing loss signals 0-5)."""
     drop = {k: before[i] - after[i] for i, k in enumerate(INDICES)}
     loss = {k: (-v if k == "bsi" else v) for k, v in drop.items()}  # positive = towards loss
@@ -283,6 +307,14 @@ def _change_map(lcb, lca, before, after, valid) -> tuple[np.ndarray, np.ndarray]
     ]
     for cls, m in rules:
         out[m] = cls
+
+    # Water in either year (plus a 1-pixel margin for mixed shoreline pixels): any change there is a
+    # water-level change, not forest loss.
+    water = (lcb == WATER) | (lca == WATER) | (before[0] < WATER_NDVI) | (after[0] < WATER_NDVI) | osm_water
+    water = ndimage.binary_dilation(water & valid, structure=np.ones((3, 3)))
+    changed = (out != 0) | (np.abs(loss["ndvi"]) >= 0.15)
+    out[water & ~changed] = 0
+    out[water & changed] = WATER_CHANGE
     out[~valid] = NODATA
     return out, np.where(valid, agree, 0).astype(np.uint8)
 
@@ -377,8 +409,9 @@ def _round_geom(g: dict) -> dict:
 def _cache_key(region: str, before: int, after: int) -> str:
     from backend.services.rf_classifier import _model_path
     parts = [ALGO_VERSION, region, before, after]
-    for p in (_raster(region, before), _raster(region, after), BOUNDARY_DIR / f"{region}_boundary.geojson",
-              _model_path(region)):
+    # Every year's file counts: the water check uses all of them.
+    for p in (*(_raster(region, y) for y in sorted(_rasters()[region])), BOUNDARY_DIR / f"{region}_boundary.geojson",
+              BOUNDARY_DIR.parent / f"{region}_layers.geojson", _model_path(region)):
         st = p.stat() if p.exists() else None
         parts += [p.name, st.st_size if st else 0, int(st.st_mtime) if st else 0]
     return f"{region}_{before}_{after}_" + hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:12]
@@ -472,7 +505,16 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
     lca = _classify(clf, after, valid)
     t_rf = time.perf_counter()
 
-    change, agree = _change_map(lcb, lca, before, after, valid)
+    # Water seen in any year we have images for (reservoirs can be dry in both compared years).
+    water_ref = _osm_water(region, shape_, transform)
+    for y in sorted(_rasters()[region]):
+        if y in (before_year, after_year):
+            continue
+        other, _, _ = _read_window(_raster(region, y), ring_geom.bounds, ref=(transform, crs, shape_))
+        with np.errstate(invalid="ignore"):
+            water_ref |= other[0] < WATER_NDVI
+        del other
+    change, agree = _change_map(lcb, lca, before, after, valid, water_ref)
     features = _patches(change, agree, inside, px_ha, lcb, lca, before, after, transform)
     t_patch = time.perf_counter()
 
@@ -530,6 +572,7 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
                 region, before_year, after_year, t_read - t0, t_rf - t_read, t_patch - t_rf, len(features))
     return {
         "region": region,
+        "version": key,  # changes with the data or method; used to version the class-map tiles
         "before": _year_info(region, before_year),
         "after": _year_info(region, after_year),
         "computed_at": datetime.now().isoformat(timespec="seconds"),

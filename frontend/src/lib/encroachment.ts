@@ -1,7 +1,7 @@
 /** Types and helpers for the Encroachment page. Mirrors backend/routers/encroachment.py. */
 
 export type IndexKey = "ndvi" | "evi" | "nbr" | "ndmi" | "bsi";
-export type ChangeKey = "degradation" | "clearing" | "agriculture" | "built" | "burn" | "regrowth";
+export type ChangeKey = "degradation" | "clearing" | "agriculture" | "built" | "burn" | "regrowth" | "water";
 export type Confidence = "high" | "medium" | "low";
 
 export interface YearInfo { year: number; period: string; complete_year: boolean; exported: string }
@@ -19,6 +19,7 @@ export interface Region {
 
 type Stops = [number, string][];
 export interface Legend {
+  tile_version: string;
   index: Record<IndexKey, { min: number; max: number; stops: Stops }>;
   delta: { range: number; floor: number; stops: Stops };
   land_cover: { class: string; color: string }[];
@@ -78,6 +79,8 @@ export interface ClassStat {
 
 export interface Analysis {
   region: string;
+  /** Changes whenever the data or method changes. */
+  version: string;
   before: YearInfo;
   after: YearInfo;
   computed_at: string;

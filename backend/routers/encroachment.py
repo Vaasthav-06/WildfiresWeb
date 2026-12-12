@@ -57,8 +57,12 @@ def get_regions():
 
 @router.get("/{region}/analysis")
 def get_analysis(request: Request, region: str, before: int = Query(...), after: int = Query(...)):
-    headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding"}
     body = _run_json(region, before, after)  # validates and computes if needed
+    # The browser keeps a copy but asks each time; the ETag changes whenever the data or method changes.
+    etag = f'"{enc._cache_key(region, before, after)}"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag, "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
     if "gzip" in request.headers.get("accept-encoding", ""):
         return Response(enc.analyse_gzip(region, before, after), media_type="application/json",
                         headers={**headers, "Content-Encoding": "gzip"})
