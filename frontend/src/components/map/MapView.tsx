@@ -19,6 +19,7 @@ import { useHeatmapSummary, type HeatPoint } from "@/hooks/useHeatmap";
 
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
 const ESRI_ATTR = "Map © Esri, HERE, Garmin, OpenStreetMap contributors · Outline © Natural Earth";
+const SAT_ATTR = "Imagery © Esri, Maxar, Earthstar Geographics, USDA, USGS, GIS User Community · Outline © Natural Earth";
 const HALF = HEATMAP_CELL_DEG / 2;
 
 interface Hover { x: number; y: number; cell: HeatPoint }
@@ -41,6 +42,8 @@ export default function MapView() {
 
   const heatmapVisible = useAppStore((s) => s.heatmapVisible);
   const heatmapOpacity = useAppStore((s) => s.heatmapOpacity);
+  const baseMap = useAppStore((s) => s.baseMap);
+  const basesRef = useRef<{ dark: L.Layer[]; satellite: L.Layer[] } | null>(null);
   const firmsVisible = useAppStore((s) => s.firmsVisible);
   const alertsVisible = useAppStore((s) => s.alertsVisible);
   const reserve = useAppStore((s) => s.activeReserve);
@@ -74,16 +77,29 @@ export default function MapView() {
     L.control.zoom({ position: "topleft" }).addTo(m);
     L.control.attribution({ position: "bottomright", prefix: false }).addTo(m);
     L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 110 }).addTo(m);
-    L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: ESRI_ATTR, maxNativeZoom: 16 }).addTo(m);
-    // Terrain shading under the risk colours gives hills and valleys their real shape.
-    L.tileLayer(`${ESRI}/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 15, opacity: 0.55, className: "terrain-tiles" }).addTo(m);
+    // Two backgrounds: a dark map for the risk colours (with terrain shading that gives hills and
+    // valleys their real shape) and real satellite photos (Esri World Imagery).
+    const dark = [
+      L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: ESRI_ATTR, maxNativeZoom: 16 }),
+      L.tileLayer(`${ESRI}/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 15, opacity: 0.55, className: "terrain-tiles" }),
+    ];
+    const satellite = [
+      L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { attribution: SAT_ATTR, maxNativeZoom: 18 }),
+    ];
+    basesRef.current = { dark, satellite };
+    for (const l of useAppStore.getState().baseMap === "satellite" ? satellite : dark) l.addTo(m);
 
     // Layer order: base map < risk surface < India outline < cell highlight < place names.
     m.createPane("risk").style.zIndex = "300";
     m.createPane("riskOutline").style.zIndex = "390";
     m.createPane("labels").style.zIndex = "450";
     for (const p of ["risk", "riskOutline", "labels"]) m.getPane(p)!.style.pointerEvents = "none";
-    L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { pane: "labels", maxNativeZoom: 16 }).addTo(m);
+    // Place names and borders; on photos a stronger set (boundaries and places) stays readable.
+    const darkLabels = L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { pane: "labels", maxNativeZoom: 16 });
+    const satLabels = L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { pane: "labels", maxNativeZoom: 18 });
+    dark.push(darkLabels);
+    satellite.push(satLabels);
+    (useAppStore.getState().baseMap === "satellite" ? satLabels : darkLabels).addTo(m);
 
     const risk = createRiskLayer({
       pane: "risk", className: "risk-layer", opacity: 0, updateWhenZooming: false, keepBuffer: 3,
@@ -109,9 +125,19 @@ export default function MapView() {
       m.stop();
       m.remove();
       setMap(null);
-      riskRef.current = null; hoverBoxRef.current = null; pinBoxRef.current = null; markerRef.current = null;
+      riskRef.current = null; basesRef.current = null; hoverBoxRef.current = null; pinBoxRef.current = null; markerRef.current = null;
     };
   }, []);
+
+  // Switch the background between the dark risk map and satellite photos.
+  useEffect(() => {
+    const bases = basesRef.current;
+    if (!map || !bases) return;
+    const [on, off] = baseMap === "satellite" ? [bases.satellite, bases.dark] : [bases.dark, bases.satellite];
+    for (const l of off) if (map.hasLayer(l)) map.removeLayer(l);
+    for (const l of on) if (!map.hasLayer(l)) l.addTo(map);
+    container.current?.classList.toggle("risk-map-satellite", baseMap === "satellite");
+  }, [map, baseMap]);
 
   // India outline drawn as a thin bright line along the edge of the risk surface.
   useEffect(() => {
@@ -275,7 +301,7 @@ export default function MapView() {
           <div className="mx-auto h-2.5 w-2.5 -translate-y-1.5 rotate-45 bg-slate-950/85" />
         </div>
       )}
-      {ready && (
+      {ready && heatmapVisible && (
         <p className="pointer-events-none absolute bottom-1.5 left-1/2 z-[5] hidden -translate-x-1/2 text-[10px] text-white/45 md:block">
           Colours blend between 0.5° cell centres · hover a cell for its exact model score
         </p>

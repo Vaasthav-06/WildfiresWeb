@@ -5,10 +5,13 @@ import { api } from "@/lib/constants";
 import { fetchJson } from "@/lib/fetchJson";
 import { INDIA_OUTLINE_URL, inside, outerRings, type OutlineGeoJSON } from "@/lib/indiaOutline";
 
-export interface FireDetection { lat: number; lon: number; brightness: number; frp: number; date: string; confidence: string }
+export interface FireDetection {
+  lat: number; lon: number; brightness: number; frp: number; date: string; confidence: string;
+  time_utc: string; satellite: string; instrument: string; daynight: string;
+}
 
 /**
- * NASA FIRMS detections (VIIRS NOAA-20 near real time, last 24 h) kept to mainland India
+ * NASA FIRMS detections (VIIRS NOAA-20/21, Suomi NPP and MODIS near real time, last 24 h) kept to mainland India
  * (Natural Earth 1:10m outline, the research paper's study domain). Loaded only when `enabled`.
  */
 export function useActiveFires(enabled: boolean) {

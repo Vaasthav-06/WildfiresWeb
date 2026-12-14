@@ -5,6 +5,7 @@ import { FileDown } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import Legend from "@/components/panels/Legend";
 import LayerControls from "@/components/panels/LayerControls";
+import BaseMapSwitch from "@/components/panels/BaseMapSwitch";
 import ForestFilter from "@/components/panels/ForestFilter";
 import TopRisksPanel from "@/components/panels/TopRisksPanel";
 import HeatmapNotice from "@/components/overlays/HeatmapNotice";
@@ -25,6 +26,7 @@ export default function Home() {
       <h1 className="sr-only">{t("dashboard", "title")}</h1>
       <MapView />
       <HeatmapNotice />
+      <BaseMapSwitch />
       <ForestFilter />
       <LayerControls />
       <TopBar />

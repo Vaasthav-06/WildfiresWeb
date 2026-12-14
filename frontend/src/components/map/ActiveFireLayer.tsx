@@ -6,6 +6,15 @@ import { useActiveFires } from "@/hooks/useActiveFires";
 
 const CONF_COLOR: Record<string, string> = { h: "#FF3B30", n: "#FF9500", l: "#FFCC00" };
 const CONF_LABEL: Record<string, string> = { h: "High", n: "Nominal", l: "Low" };
+const SATELLITE: Record<string, string> = { N20: "NOAA-20", N21: "NOAA-21", N: "Suomi NPP", Aqua: "Aqua", Terra: "Terra" };
+
+function seen(iso: string) {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const h = Math.max(0, (Date.now() - t.getTime()) / 3_600_000);
+  const ago = h < 1 ? `${Math.round(h * 60)} min ago` : `${Math.round(h)} h ago`;
+  return `${t.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST (${ago})`;
+}
 
 function radius(conf: string, frp: number) {
   return (conf === "h" ? 5 : conf === "n" ? 4 : 3) + (frp > 50 ? 3 : frp > 10 ? 1 : 0);
@@ -36,8 +45,8 @@ export default function ActiveFireLayer({ map, visible }: Props) {
         `Fire radiative power: <b>${d.frp} MW</b><br>` +
         `Brightness: <b>${d.brightness} K</b><br>` +
         `Confidence: <b>${CONF_LABEL[d.confidence] ?? d.confidence}</b><br>` +
-        `Date (UTC): ${d.date}<br>` +
-        `<span style="color:#94a3b8">NASA FIRMS, VIIRS NOAA-20</span></div>`,
+        `Seen: ${seen(d.time_utc)}<br>` +
+        `<span style="color:#94a3b8">NASA FIRMS · ${d.instrument} ${SATELLITE[d.satellite] ?? d.satellite}</span></div>`,
       ).addTo(group);
     }
     layerRef.current = group;

@@ -262,7 +262,7 @@ def generate_fire_risk_pdf(lang: str = "en") -> bytes:
         (_t(lang, "active_fires"), detected, "#DC2626"),
         (_t(lang, "monitored"), str(len(zones)), "#2563EB"),
     ])
-    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (bounding box 66-100 E, 6-38 N, last 24 hours)."
+    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (India, 68-98 E, 6-38 N, last 24 hours)."
                      if firms_time else "Live FIRMS fire data is not available right now."), size=9)
 
     _section_header(pdf, _t(lang, "zone_details"))
@@ -271,7 +271,7 @@ def generate_fire_risk_pdf(lang: str = "en") -> bytes:
     _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
 
     _section_header(pdf, _t(lang, "data_sources"))
-    _bullet(pdf, "NASA FIRMS (VIIRS NOAA-20 near real time) - fire detections.")
+    _bullet(pdf, "NASA FIRMS near real time (VIIRS NOAA-20, NOAA-21, Suomi NPP; MODIS) - fire detections.")
     _bullet(pdf, "OpenStreetMap - official boundaries; study areas are approximate rectangles.")
     _bullet(pdf, "Copernicus Sentinel-2 L2A - NDVI.")
     _footer(pdf, lang)

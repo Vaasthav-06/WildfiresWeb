@@ -10,6 +10,9 @@ interface AppState {
 
   heatmapVisible: boolean;
   setHeatmapVisible: (v: boolean) => void;
+  /** Background of the dashboard map: dark map for the fire risk colours, or real satellite photos. */
+  baseMap: "risk" | "satellite";
+  setBaseMap: (b: "risk" | "satellite") => void;
   /** Strength of the fire risk colours on the map (0.3-1). */
   heatmapOpacity: number;
   setHeatmapOpacity: (v: number) => void;
@@ -39,6 +42,9 @@ export const useAppStore = create<AppState>((set) => ({
 
   heatmapVisible: true,
   setHeatmapVisible: (v) => set({ heatmapVisible: v }),
+  baseMap: "risk",
+  // Satellite view shows the photos clearly (risk colours off); the fire risk view turns them back on.
+  setBaseMap: (b) => set({ baseMap: b, heatmapVisible: b === "risk" }),
   heatmapOpacity: 0.9,
   setHeatmapOpacity: (v) => set({ heatmapOpacity: v }),
   firmsVisible: false,

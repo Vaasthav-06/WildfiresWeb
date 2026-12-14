@@ -27,7 +27,7 @@ export default function LayerControls() {
   const fires = useActiveFires(s.firmsVisible);
   const alerts = useAlerts();
 
-  const fireNote = !s.firmsVisible ? "NASA FIRMS" : fires.isLoading ? "Loading..." : fires.isError ? "Not available" : `${fires.data?.fires.length ?? 0} detections · NASA FIRMS`;
+  const fireNote = !s.firmsVisible ? "NASA FIRMS" : fires.isLoading ? "Loading..." : fires.isError ? "Not available" : `${fires.data?.fires.length ?? 0} in India · NASA FIRMS`;
   const alertNote = alerts.isError ? "Not available" : `${alerts.data?.length ?? 0} recent alerts`;
 
   return (

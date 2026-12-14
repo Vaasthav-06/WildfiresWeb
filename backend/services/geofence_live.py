@@ -198,6 +198,8 @@ def _fetch_source(key: str, source: str) -> tuple[list[dict], str | None]:
                 "frp_mw": float(p[ix["frp"]]) if p[ix["frp"]] else None,
                 "daynight": "day" if p[ix["daynight"]] == "D" else "night",
                 "pixel_km": round(float(p[ix["scan"]]) * float(p[ix["track"]]), 3),
+                # VIIRS: I-4 band brightness temperature; MODIS: band 21/22 (kelvin)
+                "brightness_k": float(p[ix["bright_ti4"]] if "bright_ti4" in ix else p[ix["brightness"]]),
             })
         except (KeyError, ValueError, IndexError):
             continue
