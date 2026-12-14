@@ -1,7 +1,7 @@
 /**
  * Fire-risk bands for the model's risk score (0-100).
- * Must match RISK_TIERS / RISK_COLOURS in wildfire_engine/config/settings.py,
- * which the backend uses to colour the heatmap image.
+ * Must match RISK_TIERS / RISK_COLOURS in wildfire_engine/config/settings.py
+ * (used by the backend's heatmap image and PDF report).
  */
 export interface RiskBand { key: string; label: string; labelHi: string; min: number; max: number; color: string }
 
@@ -22,7 +22,20 @@ export function riskBand(risk: number): RiskBand {
   return band;
 }
 
-/** Heatmap image extent and grid step; must match backend/routers/tiles.py. */
+/**
+ * Colour ramp of the smooth map layer: each band's colour sits at the middle of its band,
+ * colours blend in between. Low scores are drawn lighter so the high-risk areas stand out.
+ */
+export const RISK_RAMP: { at: number; color: string; alpha: number }[] = RISK_BANDS.map((b) => ({
+  at: (b.min + b.max) / 2,
+  color: b.color,
+  alpha: b.min < 40 ? 0.42 + b.min * 0.004 : 0.62 + (b.min - 40) * 0.0045,
+}));
+
+/** CSS gradient that matches the map layer, for legends and score bars. */
+export const RISK_GRADIENT_CSS = `linear-gradient(90deg, ${RISK_RAMP.map((s) => `${s.color} ${s.at}%`).join(", ")})`;
+
+/** Map extent of the heatmap grid and its step; must match backend/routers/tiles.py. */
 export const HEATMAP_BOUNDS: [[number, number], [number, number]] = [[4.0, 64.0], [40.0, 100.0]];
 export const HEATMAP_CELL_DEG = 0.5;
 

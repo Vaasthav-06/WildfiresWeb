@@ -38,6 +38,19 @@ export default function LayerControls() {
           <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">{t("dashboard", "layersTitle")}</p>
         </div>
         <Toggle label={t("dashboard", "heatmap")} on={s.heatmapVisible} onClick={() => s.setHeatmapVisible(!s.heatmapVisible)} note="XGBoost model · Open-Meteo weather" />
+        {s.heatmapVisible && (
+          <label className="flex items-center gap-2.5 px-2 pb-1.5 pt-0.5">
+            <span className="text-[10px] font-medium text-slate-400">Strength</span>
+            <input
+              type="range" min={30} max={100} step={5}
+              value={Math.round(s.heatmapOpacity * 100)}
+              onChange={(e) => s.setHeatmapOpacity(Number(e.target.value) / 100)}
+              aria-label="Fire risk colour strength"
+              className="h-1 flex-1 cursor-pointer accent-blue-600"
+            />
+            <span className="w-8 text-right text-[10px] tabular-nums text-slate-500">{Math.round(s.heatmapOpacity * 100)}%</span>
+          </label>
+        )}
         <Toggle label={t("dashboard", "fires")} on={s.firmsVisible} onClick={() => s.setFirmsVisible(!s.firmsVisible)} note={fireNote} />
         <Toggle label={t("dashboard", "alerts")} on={s.alertsVisible} onClick={() => s.setAlertsVisible(!s.alertsVisible)} note={alertNote} />
       </div>

@@ -10,6 +10,9 @@ interface AppState {
 
   heatmapVisible: boolean;
   setHeatmapVisible: (v: boolean) => void;
+  /** Strength of the fire risk colours on the map (0.3-1). */
+  heatmapOpacity: number;
+  setHeatmapOpacity: (v: number) => void;
   firmsVisible: boolean;
   setFirmsVisible: (v: boolean) => void;
 
@@ -36,6 +39,8 @@ export const useAppStore = create<AppState>((set) => ({
 
   heatmapVisible: true,
   setHeatmapVisible: (v) => set({ heatmapVisible: v }),
+  heatmapOpacity: 0.9,
+  setHeatmapOpacity: (v) => set({ heatmapOpacity: v }),
   firmsVisible: false,
   setFirmsVisible: (v) => set({ firmsVisible: v }),
 
