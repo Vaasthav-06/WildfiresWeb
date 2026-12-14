@@ -3,6 +3,7 @@ import time
 import threading
 import json
 import logging
+import requests
 from pathlib import Path
 from datetime import datetime, timezone
 from fastapi import APIRouter, Query
@@ -27,6 +28,13 @@ REFRESH_SECONDS = int(os.environ.get("HEATMAP_REFRESH_SECONDS", "10800"))
 RETRY_SECONDS = int(os.environ.get("HEATMAP_RETRY_SECONDS", "900"))  # after an incomplete refresh
 # A complete heatmap is kept over an incomplete newer one until it is this old; older ones are not shown.
 MAX_STALE_SECONDS = int(os.environ.get("HEATMAP_MAX_STALE_SECONDS", "21600"))
+
+# Set on the deployed server: read the heatmap that .github/workflows/heatmap.yml publishes instead of
+# asking Open-Meteo for the whole grid from a shared address (which ran out of the daily limit).
+SNAPSHOT_URL = os.environ.get("HEATMAP_SNAPSHOT_URL", "")
+SNAPSHOT_POLL_SECONDS = 600
+if SNAPSHOT_URL:
+    MAX_STALE_SECONDS = max(MAX_STALE_SECONDS, 43200)  # built every 6 h, and scheduled runs can be late
 
 # The last heatmap built from live weather is kept on disk, so a restart shows real data (with its time).
 _CACHE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "cache" / "heatmap.json"
@@ -141,7 +149,33 @@ def current_points() -> tuple[list[dict], str, int]:
         return _heatmap_cache, _cache_time, _cache_missing
 
 
+def _load_snapshot() -> bool:
+    """Take the published heatmap if it is newer than the one held. True when a heatmap is held."""
+    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing, _refreshing
+    _refreshing = not _heatmap_cache
+    try:
+        res = requests.get(SNAPSHOT_URL, timeout=30)
+        res.raise_for_status()
+        saved = res.json()
+        if saved["epoch"] > _cache_epoch:
+            points = _filter_land_only(saved["points"])
+            with _lock:
+                _heatmap_cache, _cache_time = points, saved["generated_at"]
+                _cache_epoch, _cache_missing = saved["epoch"], saved["missing"]
+            from backend.routers.tiles import invalidate_cache, generate_heatmap_image
+            invalidate_cache()
+            generate_heatmap_image(points)
+            logger.info(f"Heatmap snapshot loaded: {len(points)} points from {_cache_time}")
+    except Exception as e:
+        logger.warning(f"Could not read the heatmap snapshot: {e}")
+    finally:
+        _refreshing = False
+    return bool(_heatmap_cache)
+
+
 def _background_worker():
+    while SNAPSHOT_URL:
+        time.sleep(SNAPSHOT_POLL_SECONDS if _load_snapshot() else 60)
     # A heatmap saved by the last run that is still recent is shown as it is; the first refresh waits
     # until it is due, so a restart does not ask Open-Meteo for ~1,100 places again.
     with _lock:

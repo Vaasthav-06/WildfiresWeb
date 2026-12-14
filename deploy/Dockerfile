@@ -5,6 +5,8 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
+# The fire risk heatmap is built by .github/workflows/heatmap.yml and read from here.
+ENV HEATMAP_SNAPSHOT_URL=https://raw.githubusercontent.com/Vaasthav-06/WildfiresWeb/heatmap-data/heatmap.json
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \

@@ -1,0 +1,33 @@
+# Builds the fire risk heatmap 4 times a day and publishes it on the heatmap-data branch,
+# which the server reads (HEATMAP_SNAPSHOT_URL). About 1,100 weather places per run.
+name: heatmap
+on:
+  schedule:
+    - cron: "20 1,7,13,19 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: heatmap
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas pyarrow scikit-learn xgboost joblib shapely requests
+      - name: Build heatmap
+        run: python scripts/data/build_heatmap_snapshot.py "$RUNNER_TEMP/heatmap.json"
+      - name: Publish to the heatmap-data branch
+        run: |
+          mkdir "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
+          cp ../heatmap.json .
+          # This branch holds data only: stop Vercel from trying to deploy it.
+          mkdir frontend && echo '{"git": {"deploymentEnabled": false}}' > frontend/vercel.json
+          git init -q -b heatmap-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "data: heatmap snapshot [skip ci]"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" heatmap-data
