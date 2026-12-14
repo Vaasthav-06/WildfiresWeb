@@ -1,60 +1,530 @@
 {
-  "source": "results/v2/tables/model_comparison_2024_2025.csv",
-  "test_set": "2024-2025 hold-out, 510,308 samples (V2 study domain)",
+  "source": "experiments/v2_india_corrected/artifacts/results (stats/model_metrics_ci.csv, tables/*.csv) and the revised paper's numbers.tex",
+  "built": "2026-12-13",
+  "paper_title": "Retrospective Classification of Satellite-Detected Fire Activity in India: Date-Conditional Sampling, Temporal Validation, and Spatial Generalization",
+  "test_set": "2024-2025 hold-out, 501,062 rows (250,531 fires, the same number of non-fire cells), verified mainland-India domain",
+  "dataset": {
+    "rows": "1,833,154",
+    "fires": "916,577",
+    "domain_cells": "4,744",
+    "dates": "2,851",
+    "train_rows": "1,087,416",
+    "val_rows": "190,260",
+    "cal_rows": "54,416",
+    "test_rows": "501,062"
+  },
+  "ci_note": "95% intervals from a bootstrap over the 24 test months (2000 repeats).",
+  "principal_model": "Forward Stack",
+  "thresholds": {
+    "balanced": 0.3821,
+    "high_precision": 0.7644,
+    "high_precision_precision": 0.8484,
+    "high_precision_recall": 0.4754
+  },
+  "calibration": {
+    "ece_raw": 0.022,
+    "ece_cal": 0.0119
+  },
+  "ablation_reference_auc": 0.8328,
   "benchmarks": [
     {
-      "model": "XGBoost",
-      "accuracy": 0.8309648290836122,
-      "precision": 0.7811750839060253,
-      "recall": 0.919503515523958,
-      "f1": 0.8447136762137932,
-      "roc": 0.9109144575740846,
+      "model": "Forward Stack",
+      "roc": 0.8402525925634106,
+      "roc_lo": 0.8206406175069509,
+      "roc_hi": 0.8570110047491931,
+      "ap": 0.8207801612323722,
+      "ap_lo": 0.7996561334852066,
+      "ap_hi": 0.8393925834073968,
+      "f1": 0.7762233219865279,
+      "f1_lo": 0.7616577834259047,
+      "f1_hi": 0.7886668442429369,
+      "precision": 0.6928382943783181,
+      "recall": 0.88242572775425,
+      "fpr": 0.3912130634532254,
+      "brier": 0.16266383050468972,
+      "accuracy": 0.7456063321505123,
+      "threshold": 0.382096,
+      "val_roc": 0.8346058765661499,
+      "tp": 221075,
+      "fp": 98011,
+      "fn": 29456,
+      "tn": 152520,
       "selected": true
     },
     {
-      "model": "Forward Stack",
-      "accuracy": 0.8335515022300258,
-      "precision": 0.7854943241284921,
-      "recall": 0.9177163595318906,
-      "f1": 0.8464730740450206,
-      "roc": 0.9132367242730248,
+      "model": "LightGBM",
+      "roc": 0.8392017274353224,
+      "roc_lo": 0.8190444235672774,
+      "roc_hi": 0.8561338648655318,
+      "ap": 0.8193496992143696,
+      "ap_lo": 0.7977533667414383,
+      "ap_hi": 0.8384300746037839,
+      "f1": 0.7742481148627607,
+      "f1_lo": 0.75949823483098,
+      "f1_hi": 0.7864859552986097,
+      "precision": 0.6748395096887496,
+      "recall": 0.9080034007767502,
+      "fpr": 0.43750673569338727,
+      "brier": 0.16328855058684144,
+      "accuracy": 0.7352483325416814,
+      "threshold": 0.387411,
+      "val_roc": 0.8337270150959086,
+      "tp": 227483,
+      "fp": 109609,
+      "fn": 23048,
+      "tn": 140922,
+      "selected": false
+    },
+    {
+      "model": "XGBoost",
+      "roc": 0.8326341090113835,
+      "roc_lo": 0.8120601469112757,
+      "roc_hi": 0.8499243189839177,
+      "ap": 0.8110061293088668,
+      "ap_lo": 0.78857583915251,
+      "ap_hi": 0.8303350266202326,
+      "f1": 0.771691719584684,
+      "f1_lo": 0.7571738536642189,
+      "f1_hi": 0.7839831016862158,
+      "precision": 0.6871814534606429,
+      "recall": 0.8799030858456638,
+      "fpr": 0.4005492334281985,
+      "brier": 0.16635640870120585,
+      "accuracy": 0.7396769262087326,
+      "threshold": 0.391304,
+      "val_roc": 0.8262973227924952,
+      "tp": 220443,
+      "fp": 100350,
+      "fn": 30088,
+      "tn": 150181,
       "selected": false
     },
     {
       "model": "Random Forest",
-      "accuracy": 0.8313881028712072,
-      "precision": 0.7827888590119195,
-      "recall": 0.9173166009547176,
-      "f1": 0.8447302032994201,
-      "roc": 0.911508407241244,
-      "selected": false
-    },
-    {
-      "model": "LightGBM",
-      "accuracy": 0.830651292944653,
-      "precision": 0.7834664982226015,
-      "recall": 0.9138794610313772,
-      "f1": 0.8436629400484822,
-      "roc": 0.9104300391536496,
+      "roc": 0.8316737883698363,
+      "roc_lo": 0.8107597083163797,
+      "roc_hi": 0.8501249807050529,
+      "ap": 0.8104704919003667,
+      "ap_lo": 0.7879893435495027,
+      "ap_hi": 0.8308208336879515,
+      "f1": 0.7700559741843946,
+      "f1_lo": 0.7547070424426177,
+      "f1_hi": 0.7832483983074163,
+      "precision": 0.6796441202880756,
+      "recall": 0.888213434664772,
+      "fpr": 0.41866675181913615,
+      "brier": 0.166896536193083,
+      "accuracy": 0.7347733414228179,
+      "threshold": 0.379227,
+      "val_roc": 0.8231782384264419,
+      "tp": 222525,
+      "fp": 104889,
+      "fn": 28006,
+      "tn": 145642,
       "selected": false
     },
     {
       "model": "CatBoost",
-      "accuracy": 0.8232714360739005,
-      "precision": 0.7664986591709476,
-      "recall": 0.9297875008818204,
-      "f1": 0.8402837793803041,
-      "roc": 0.9051697910127965,
+      "roc": 0.8212643393741085,
+      "roc_lo": 0.7983342825717813,
+      "roc_hi": 0.8403982512789587,
+      "ap": 0.7968503584202307,
+      "ap_lo": 0.7715213324562067,
+      "ap_hi": 0.8187873216899657,
+      "f1": 0.7643715973668691,
+      "f1_lo": 0.7489344378549818,
+      "f1_hi": 0.7771340875476511,
+      "precision": 0.6670296031200635,
+      "recall": 0.894979064467072,
+      "fpr": 0.44675908370620804,
+      "brier": 0.17182692975695085,
+      "accuracy": 0.724109990380432,
+      "threshold": 0.377034,
+      "val_roc": 0.8146377730335409,
+      "tp": 224220,
+      "fp": 111927,
+      "fn": 26311,
+      "tn": 138604,
       "selected": false
     },
     {
       "model": "Logistic Regression",
-      "accuracy": 0.7575307461376267,
-      "precision": 0.6856141282548148,
-      "recall": 0.9512568879970528,
-      "f1": 0.7968803351456413,
-      "roc": 0.8107205623526945,
+      "roc": 0.6783108147040073,
+      "roc_lo": 0.6400954429921328,
+      "roc_hi": 0.7069912688940212,
+      "ap": 0.6330604565180493,
+      "ap_lo": 0.5981916664791732,
+      "ap_hi": 0.6597650967574631,
+      "f1": 0.7022002467965551,
+      "f1_lo": 0.6937745031153494,
+      "f1_hi": 0.7082143711214953,
+      "precision": 0.5456741404024138,
+      "recall": 0.984644614838084,
+      "fpr": 0.8198107220264159,
+      "brier": 0.22475799459417467,
+      "accuracy": 0.582416946405834,
+      "threshold": 0.36,
+      "val_roc": 0.6919180622103218,
+      "tp": 246684,
+      "fp": 205388,
+      "fn": 3847,
+      "tn": 45143,
       "selected": false
+    }
+  ],
+  "sensitivity": [
+    {
+      "model": "XGBoost (WorldCover-20, 100% India)",
+      "roc": 0.8473904448692797,
+      "roc_lo": 0.8278061971112324,
+      "roc_hi": 0.8642841119985176,
+      "ap": 0.829027375331847,
+      "ap_lo": 0.8084245902396492,
+      "ap_hi": 0.8480512561653124,
+      "f1": 0.781407249164295,
+      "f1_lo": 0.7661060396231836,
+      "f1_hi": 0.7947677579138722,
+      "precision": 0.7033651158705061,
+      "recall": 0.8789291544758931,
+      "fpr": 0.3706766827258902,
+      "brier": 0.1591193608407291,
+      "accuracy": 0.7541262358750015,
+      "threshold": 0.391667,
+      "val_roc": 0.8446364323838682,
+      "tp": 220199,
+      "fp": 92866,
+      "fn": 30332,
+      "tn": 157665,
+      "selected": false,
+      "note": "Adds 11 land-cover classes (ESA WorldCover 2021). Kept out of the main model because the 2021 map is newer than the 2018-2020 training fires."
+    },
+    {
+      "model": "XGBoost (Web-14 Baseline)",
+      "roc": 0.9143709249756574,
+      "roc_lo": 0.9013964470942089,
+      "roc_hi": 0.9270799881656869,
+      "ap": 0.9054173466774326,
+      "ap_lo": 0.8912730562098081,
+      "ap_hi": 0.9206291163867326,
+      "f1": 0.8402220993015853,
+      "f1_lo": 0.826789572184883,
+      "f1_hi": 0.853326559168865,
+      "precision": 0.8071508946892306,
+      "recall": 0.8761191229827846,
+      "fpr": 0.2093273886265572,
+      "brier": 0.11751466522265075,
+      "accuracy": 0.8333958671781136,
+      "threshold": 0.420408,
+      "val_roc": 0.916202875418125,
+      "tp": 219495,
+      "fp": 52443,
+      "fn": 31036,
+      "tn": 198088,
+      "selected": false,
+      "note": "Uses latitude and longitude plus weather indices, without EVI or elevation. A check only, not a main model: its score is not comparable to the nine-feature models."
+    }
+  ],
+  "served_model": {
+    "name": "XGBoost, 9 features (earlier V2 run on the latitude-longitude box)",
+    "box_test_auc": 0.9111,
+    "corrected_test_auc": 0.819,
+    "retrained_auc": 0.8328,
+    "controls_outside_pct": 64.4
+  },
+  "lozo": [
+    {
+      "zone": "Central Dry Deciduous",
+      "n_rows": 165811,
+      "lozo_auc": 0.6063083001555813,
+      "lozo_auc_lo": 0.5702448898116205,
+      "lozo_auc_hi": 0.6455178085574752,
+      "temporal_auc": 0.7525770068160674,
+      "recall": 0.6496430633322031,
+      "fpr": 0.4901566469093988
+    },
+    {
+      "zone": "Indo Gangetic Plains",
+      "n_rows": 105287,
+      "lozo_auc": 0.6265372422011929,
+      "lozo_auc_lo": 0.5714536636923506,
+      "lozo_auc_hi": 0.68264200358457,
+      "temporal_auc": 0.8144887798713351,
+      "recall": 0.5904460444484073,
+      "fpr": 0.4257438850825803
+    },
+    {
+      "zone": "North East Moist",
+      "n_rows": 45907,
+      "lozo_auc": 0.6515005873365475,
+      "lozo_auc_lo": 0.604630028949716,
+      "lozo_auc_hi": 0.6890455791774053,
+      "temporal_auc": 0.8208639853371349,
+      "recall": 0.1492091388400703,
+      "fpr": 0.10559350833997988
+    },
+    {
+      "zone": "Peninsular Coast Ghats",
+      "n_rows": 55198,
+      "lozo_auc": 0.740525045931521,
+      "lozo_auc_lo": 0.6908440311190875,
+      "lozo_auc_hi": 0.7789173197660302,
+      "temporal_auc": 0.8257027190167525,
+      "recall": 0.8269679678381533,
+      "fpr": 0.5082943253674961
+    },
+    {
+      "zone": "Rajasthan Arid",
+      "n_rows": 45293,
+      "lozo_auc": 0.6741265233735162,
+      "lozo_auc_lo": 0.5915525629065647,
+      "lozo_auc_hi": 0.7339156395331975,
+      "temporal_auc": 0.8260856425787849,
+      "recall": 0.7874478281032617,
+      "fpr": 0.5842520090665567
+    },
+    {
+      "zone": "Western Himalaya",
+      "n_rows": 57801,
+      "lozo_auc": 0.8167783464605258,
+      "lozo_auc_lo": 0.7727801946945834,
+      "lozo_auc_hi": 0.8559814939828602,
+      "temporal_auc": 0.8807120126221047,
+      "recall": 0.4906092026124497,
+      "fpr": 0.14596091205211725
+    }
+  ],
+  "sampling": [
+    {
+      "strategy": "DCNS (1:1 date-matched)",
+      "roc": 0.8349322570228211,
+      "recall": 0.7966359452522841,
+      "fpr": 0.29208760592501526,
+      "precision": 0.7317155437584094
+    },
+    {
+      "strategy": "Random-Uniform (RU)",
+      "roc": 0.7992595001472478,
+      "recall": 0.8256143950249669,
+      "fpr": 0.3946936706435531,
+      "precision": 0.6765622700139013
+    }
+  ],
+  "ablation": [
+    {
+      "group": "Meteorology (T, RH, Wind, VPD, VPDxWind)",
+      "kind": "replaced",
+      "delta": -0.27180879463272756,
+      "delta_lo": -0.30250097224629535,
+      "delta_hi": -0.21615375273041387
+    },
+    {
+      "group": "Meteorology (T, RH, Wind, VPD, VPDxWind)",
+      "kind": "removed and retrained",
+      "delta": -0.06373534887186905,
+      "delta_lo": -0.06999093476551993,
+      "delta_hi": -0.0582145877527215
+    },
+    {
+      "group": "Vegetation (MODIS EVI)",
+      "kind": "replaced",
+      "delta": -0.03539779941530108,
+      "delta_lo": -0.04473757256817149,
+      "delta_hi": -0.02683419618329021
+    },
+    {
+      "group": "Vegetation (MODIS EVI)",
+      "kind": "removed and retrained",
+      "delta": -0.0213395969611635,
+      "delta_lo": -0.026707396523208075,
+      "delta_hi": -0.015178576228653025
+    },
+    {
+      "group": "Topography (SRTM Elevation)",
+      "kind": "replaced",
+      "delta": -0.13837767998965955,
+      "delta_lo": -0.15595255940594932,
+      "delta_hi": -0.11726915033483577
+    },
+    {
+      "group": "Topography (SRTM Elevation)",
+      "kind": "removed and retrained",
+      "delta": -0.045383755415808746,
+      "delta_lo": -0.05156624028788591,
+      "delta_hi": -0.04006281202114739
+    },
+    {
+      "group": "Calendar (Month sin/cos)",
+      "kind": "replaced",
+      "delta": -0.04592505987244899,
+      "delta_lo": -0.062493251284263154,
+      "delta_hi": -0.03268245230572306
+    },
+    {
+      "group": "Calendar (Month sin/cos)",
+      "kind": "removed and retrained",
+      "delta": -0.024709664558368427,
+      "delta_lo": -0.029816794901587874,
+      "delta_hi": -0.020325345407047814
+    }
+  ],
+  "shap": [
+    {
+      "feature": "temp",
+      "mean_abs_shap": 0.4913565269841929
+    },
+    {
+      "feature": "evi",
+      "mean_abs_shap": 0.4200737944646098
+    },
+    {
+      "feature": "elevation_m",
+      "mean_abs_shap": 0.3993566376292147
+    },
+    {
+      "feature": "humidity",
+      "mean_abs_shap": 0.3263458476843352
+    },
+    {
+      "feature": "month_cos",
+      "mean_abs_shap": 0.2408435534209566
+    },
+    {
+      "feature": "vpd",
+      "mean_abs_shap": 0.20502187923519977
+    },
+    {
+      "feature": "month_sin",
+      "mean_abs_shap": 0.12881189868463844
+    },
+    {
+      "feature": "vpd_wind",
+      "mean_abs_shap": 0.0967504338734143
+    },
+    {
+      "feature": "wind",
+      "mean_abs_shap": 0.059887276108659536
+    }
+  ],
+  "monthly": [
+    {
+      "month": "2024-01",
+      "roc": 0.7923052722961199,
+      "positives": 10013
+    },
+    {
+      "month": "2024-02",
+      "roc": 0.8158940802589325,
+      "positives": 12744
+    },
+    {
+      "month": "2024-03",
+      "roc": 0.8565223508533192,
+      "positives": 19959
+    },
+    {
+      "month": "2024-04",
+      "roc": 0.8378397764753563,
+      "positives": 24174
+    },
+    {
+      "month": "2024-05",
+      "roc": 0.8457470327709654,
+      "positives": 15622
+    },
+    {
+      "month": "2024-06",
+      "roc": 0.8331029438359289,
+      "positives": 4196
+    },
+    {
+      "month": "2024-07",
+      "roc": 0.8520858800640485,
+      "positives": 482
+    },
+    {
+      "month": "2024-08",
+      "roc": 0.8117853852558065,
+      "positives": 619
+    },
+    {
+      "month": "2024-09",
+      "roc": 0.8216323582684091,
+      "positives": 1487
+    },
+    {
+      "month": "2024-10",
+      "roc": 0.847587225231926,
+      "positives": 5141
+    },
+    {
+      "month": "2024-11",
+      "roc": 0.8199930838699945,
+      "positives": 11855
+    },
+    {
+      "month": "2024-12",
+      "roc": 0.8119047672599683,
+      "positives": 11740
+    },
+    {
+      "month": "2025-01",
+      "roc": 0.7989293295624347,
+      "positives": 12306
+    },
+    {
+      "month": "2025-02",
+      "roc": 0.8585117962006654,
+      "positives": 17556
+    },
+    {
+      "month": "2025-03",
+      "roc": 0.8996979838685212,
+      "positives": 30323
+    },
+    {
+      "month": "2025-04",
+      "roc": 0.8557985624483218,
+      "positives": 23162
+    },
+    {
+      "month": "2025-05",
+      "roc": 0.8422393982948936,
+      "positives": 12117
+    },
+    {
+      "month": "2025-06",
+      "roc": 0.7725053002825726,
+      "positives": 3128
+    },
+    {
+      "month": "2025-07",
+      "roc": 0.8658701765550691,
+      "positives": 682
+    },
+    {
+      "month": "2025-08",
+      "roc": 0.7940761706555671,
+      "positives": 775
+    },
+    {
+      "month": "2025-09",
+      "roc": 0.8122252027745592,
+      "positives": 1255
+    },
+    {
+      "month": "2025-10",
+      "roc": 0.8242199775533109,
+      "positives": 3960
+    },
+    {
+      "month": "2025-11",
+      "roc": 0.810504060864181,
+      "positives": 12497
+    },
+    {
+      "month": "2025-12",
+      "roc": 0.7927262577082337,
+      "positives": 14738
     }
   ]
 }

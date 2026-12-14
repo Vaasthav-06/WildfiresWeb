@@ -16,7 +16,7 @@ export default function Navbar() {
     { href: "/gis-portal", label: t("nav", "gis") },
     { href: "/monitoring", label: t("nav", "monitoring") },
     { href: "/deforestation", label: t("nav", "deforestation") },
-    { href: "/encroachment", label: lang === "hi" ? "अतिक्रमण" : "Encroachment" },
+    { href: "/encroachment", label: t("nav", "encroachment") },
     { href: "/region-analysis", label: t("nav", "cnn") },
     { href: "/model-explanation", label: t("nav", "metrics") },
     { href: "/research", label: t("nav", "research") },
@@ -39,7 +39,7 @@ export default function Navbar() {
             <Link
               key={l.href}
               href={l.href}
-              className={`relative rounded-lg px-4 py-1.5 text-[13px] font-medium transition-colors ${
+              className={`relative shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
                 path === l.href
                   ? "bg-blue-50 text-blue-700"
                   : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"

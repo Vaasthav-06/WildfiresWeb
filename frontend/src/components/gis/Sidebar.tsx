@@ -35,7 +35,7 @@ export default function Sidebar(p: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white">
       <div className="border-b border-slate-200 px-4 py-4">
-        <h1 className="text-[16px] font-bold tracking-tight text-slate-900">GIS &amp; Geo-Fencing</h1>
+        <h1 className="text-[16px] font-bold tracking-tight text-slate-900">Reserve Fire Alerts</h1>
         <p className="mt-0.5 text-[12px] leading-snug text-slate-500">
           Real park borders, a {p.regions[0]?.ring_km ?? 5} km watch ring and live NASA fire detections.
         </p>

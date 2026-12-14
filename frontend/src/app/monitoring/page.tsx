@@ -199,7 +199,7 @@ export default function MonitoringPage() {
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2"><Satellite className="h-5 w-5 text-blue-600" /><h1 className="text-[20px] font-bold text-slate-900 tracking-tight">Satellite Change Detection</h1></div>
+            <div className="flex items-center gap-2"><Satellite className="h-5 w-5 text-blue-600" /><h1 className="text-[20px] font-bold text-slate-900 tracking-tight">NDVI Change</h1></div>
             <p className="text-[12px] text-slate-500 mt-0.5">Compare how green a forest was in any two periods · measured from Sentinel-2 satellite images</p>
           </div>
           <div className="flex items-center gap-3">

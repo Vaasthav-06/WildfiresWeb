@@ -77,14 +77,15 @@ export default function ResearchPage() {
         <main className="min-w-0 flex-1">
           <div className="mx-auto max-w-[840px] font-serif py-16">
             <div className="mb-16 pb-12 border-b-2 border-slate-300">
-              <h1 className="text-[44px] font-extrabold leading-[1.15] tracking-tight text-slate-900">
-                Wildfire Occurrence Prediction
+              <p className="mb-4 font-sans text-[12px] font-bold uppercase tracking-[0.14em] text-blue-600">Research paper · plain-language summary</p>
+              <h1 className="text-[38px] font-extrabold leading-[1.2] tracking-tight text-slate-900">
+                Retrospective Classification of Satellite-Detected Fire Activity in India
               </h1>
-              <h1 className="text-[44px] font-extrabold leading-[1.15] tracking-tight text-slate-900">
-                Using Machine Learning Across India
-              </h1>
-              <p className="mt-6 text-[17px] italic text-slate-500">
-                Technical paper &middot; 2025 &middot; XGBoost ensemble &middot; 9.4M data points &middot; 2018–2025
+              <p className="mt-3 text-[22px] leading-snug text-slate-600">
+                Date-Conditional Sampling, Temporal Validation, and Spatial Generalization
+              </p>
+              <p className="mt-6 font-sans text-[14px] text-slate-500">
+                1,833,154 grid-cell-days &middot; mainland India &middot; 2018–2025 &middot; six models &middot; main model: Forward Stack
               </p>
             </div>
 
@@ -130,7 +131,7 @@ export default function ResearchPage() {
             </ReactMarkdown>
 
             <div className="mt-24 pt-12 border-t-2 border-slate-200 text-center text-[14px] text-slate-400">
-              <p>Wildfire Intelligence Platform &middot; Research Division &middot; 2025</p>
+              <p>Summary of the revised paper. All numbers come from the paper&apos;s saved results; see Model Metrics for the full tables.</p>
             </div>
           </div>
         </main>

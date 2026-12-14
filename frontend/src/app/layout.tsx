@@ -4,7 +4,7 @@ import Providers from "@/components/Providers";
 import Navbar from "@/components/layout/Navbar";
 
 export const metadata: Metadata = {
-  title: "Wildfire Risk Dashboard",
+  title: "Wildfires India",
   description: "Real-time wildfire prediction and active fire monitoring for India",
 };
 

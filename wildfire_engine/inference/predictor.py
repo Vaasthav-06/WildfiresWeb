@@ -52,7 +52,8 @@ def _add_shared_features(df: pd.DataFrame, date_col: str = "acq_date") -> pd.Dat
 
 
 _INDIA_POLY = None
-_GEOJSON_PATH = _ENGINE_ROOT / "data" / "india.geojson"
+# Natural Earth 1:10m mainland India, the research paper's verified study-domain outline.
+_GEOJSON_PATH = _ENGINE_ROOT / "data" / "india_ne10m_mainland.geojson"
 
 
 def _load_india_polygon():
@@ -62,13 +63,14 @@ def _load_india_polygon():
     if not _GEOJSON_PATH.exists():
         return None
     from shapely.geometry import shape
+    from shapely.prepared import prep
 
-    with open(_GEOJSON_PATH) as f:
+    with open(_GEOJSON_PATH, encoding="utf-8") as f:
         gj = json.load(f)
     polys = []
     for feat in gj.get("features", []):
         try:
-            polys.append(shape(feat["geometry"]))
+            polys.append(prep(shape(feat["geometry"])))
         except Exception:
             pass
     _INDIA_POLY = polys if polys else None
@@ -82,7 +84,7 @@ def _is_on_land(lat: float, lon: float) -> bool:
     from shapely.geometry import Point
 
     pt = Point(lon, lat)
-    return any(p.contains(pt) or p.touches(pt) for p in polys)
+    return any(p.intersects(pt) for p in polys)  # inside or on the outline
 
 
 class WildfirePredictor:
@@ -234,8 +236,9 @@ class WildfirePredictor:
             scored.extend(self._score_points(chunk, weather_client.fetch_batch(chunk)))
 
         # Points without live weather are left out; callers read this to say the map is incomplete.
+        # Every scored point is kept, low scores included, so a blank cell always means "no data".
         self.last_heatmap_missing_points = len(grid) - len(scored)
-        return [p for p in scored if p["risk"] > 0.5]
+        return scored
 
 
 predictor = WildfirePredictor()

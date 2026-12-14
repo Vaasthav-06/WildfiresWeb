@@ -4,140 +4,139 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useAppStore } from "@/stores/appStore";
-import { INDIA_CENTER } from "@/lib/constants";
-import { api } from "@/lib/constants";
+import { INDIA_CENTER, INDIA_ZOOM, api } from "@/lib/constants";
+import { HEATMAP_BOUNDS, cellKey, riskBand } from "@/lib/risk";
 import ActiveFireLayer from "@/components/map/ActiveFireLayer";
 import RegionOverlay from "@/components/map/RegionOverlay";
 import AlertMarkerLayer from "@/components/map/AlertMarkerLayer";
-import { useHeatmap } from "@/hooks/useHeatmap";
+import { useHeatmapSummary } from "@/hooks/useHeatmap";
 
 const IMG_URL = api("/api/v1/heatmap-image.png");
-const IMG_BOUNDS: L.LatLngBoundsExpression = [[3.0, 64.0], [39.0, 100.0]];
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
+const ESRI_ATTR = "Map © Esri, HERE, Garmin, OpenStreetMap contributors";
+const HEATMAP_OPACITY = 0.6;
 
-function preloadImage(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(true);
-    img.onerror = () => resolve(false);
-    img.src = url;
-  });
-}
+interface Hover { x: number; y: number; lat: number; lon: number; risk: number }
 
 export default function MapView() {
   const container = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
+  const [map, setMap] = useState<L.Map | null>(null);
   const overlayRef = useRef<L.ImageOverlay | null>(null);
   const markerRef = useRef<L.CircleMarker | null>(null);
-  const [ready, setReady] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [hover, setHover] = useState<Hover | null>(null);
 
   const heatmapVisible = useAppStore((s) => s.heatmapVisible);
   const firmsVisible = useAppStore((s) => s.firmsVisible);
-  const forestRange = useAppStore((s) => s.activeReserve);
-  const getForestBounds = useAppStore((s) => s.getReserveBounds);
+  const alertsVisible = useAppStore((s) => s.alertsVisible);
+  const reserve = useAppStore((s) => s.activeReserve);
   const selectedPoint = useAppStore((s) => s.selectedPoint);
-  const setViewState = useAppStore((s) => s.setViewState);
-  const setSelectedPoint = useAppStore((s) => s.setSelectedPoint);
   const flyTo = useAppStore((s) => s.flyTo);
   const setFlyTo = useAppStore((s) => s.setFlyTo);
-  const heatmapVersion: string | undefined = useHeatmap().data?.generated_at;
+  const { data: heatmap, byCell } = useHeatmapSummary();
+  const version = heatmap?.source === "model" ? heatmap.generated_at : undefined;
 
+  // Map and base layers, created once.
   useEffect(() => {
-    if (!container.current || mapRef.current) return;
-
-    const map = L.map(container.current, {
+    if (!container.current) return;
+    const m = L.map(container.current, {
       center: [INDIA_CENTER[1], INDIA_CENTER[0]],
-      zoom: 5.8,
-      minZoom: 5, maxZoom: 18,
-      zoomControl: true, attributionControl: false,
-      maxBounds: L.latLngBounds([2.0, 62.0], [41.0, 102.0]),
+      zoom: INDIA_ZOOM,
+      minZoom: 4, maxZoom: 16,
+      zoomSnap: 0.25,
+      zoomControl: false, attributionControl: false,
+      preferCanvas: false,
+      maxBounds: L.latLngBounds([0.0, 60.0], [42.0, 104.0]),
       maxBoundsViscosity: 1.0,
     });
+    L.control.zoom({ position: "topleft" }).addTo(m);
+    L.control.attribution({ position: "bottomright", prefix: false }).addTo(m);
+    L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: ESRI_ATTR, maxNativeZoom: 16 }).addTo(m);
+    // Place names go in a pane above the heatmap so they stay readable.
+    m.createPane("labels").style.zIndex = "450";
+    m.getPane("labels")!.style.pointerEvents = "none";
+    L.tileLayer(`${ESRI}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { pane: "labels", maxNativeZoom: 16 }).addTo(m);
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap", maxZoom: 19,
-    }).addTo(map);
-
-    L.control.attribution({ position: "bottomright", prefix: false }).addTo(map);
-
-    map.on("moveend", () => {
-      const c = map.getCenter();
-      setViewState({ latitude: c.lat, longitude: c.lng, zoom: map.getZoom() });
+    m.on("click", (e: L.LeafletMouseEvent) => {
+      if (useAppStore.getState().predictionMode) useAppStore.getState().setSelectedPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
     });
-
-    map.on("click", (e: L.LeafletMouseEvent) => {
-      if (useAppStore.getState().predictionMode) {
-        setSelectedPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
-      }
-    });
-
-    preloadImage(IMG_URL).then((ok) => {
-      if (mapRef.current !== map) return;
-      const overlay = L.imageOverlay(IMG_URL, IMG_BOUNDS, { opacity: 0.5, zIndex: 400 });
-      overlay.on("load", () => {
-        overlayRef.current = overlay;
-        setReady(true);
-      });
-      overlay.on("error", () => setReady(true));
-      overlay.addTo(map);
-      if (!ok) setReady(true);
-    });
-
-    mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; };
+    setMap(m);
+    return () => { m.stop(); m.remove(); setMap(null); overlayRef.current = null; markerRef.current = null; };
   }, []);
 
+  // Heatmap image: added once a real heatmap exists, reloaded when the backend builds a new one.
   useEffect(() => {
-    setLoading(!ready);
-  }, [ready]);
+    if (!map || !version) return;
+    // `f` names the image layout (grid cells in Web Mercator) so browsers drop images cached before it.
+    const url = `${IMG_URL}?f=cells-merc&v=${encodeURIComponent(version)}`;
+    if (overlayRef.current) { overlayRef.current.setUrl(url); return; }
+    const opacity = useAppStore.getState().heatmapVisible ? HEATMAP_OPACITY : 0;
+    overlayRef.current = L.imageOverlay(url, HEATMAP_BOUNDS, { opacity, zIndex: 300, className: "heatmap-img" }).addTo(map);
+  }, [map, version]);
 
   useEffect(() => {
-    if (overlayRef.current) overlayRef.current.setOpacity(heatmapVisible ? 0.5 : 0);
+    overlayRef.current?.setOpacity(heatmapVisible ? HEATMAP_OPACITY : 0);
   }, [heatmapVisible]);
 
-  // Reload the overlay image when the backend builds a new heatmap (the image URL itself never changes).
-  const shownVersion = useRef<string | undefined>(undefined);
+  // Hover read-out: the exact model score of the grid cell under the mouse.
   useEffect(() => {
-    if (!heatmapVersion) return;
-    if (shownVersion.current === undefined) { shownVersion.current = heatmapVersion; return; }
-    if (shownVersion.current === heatmapVersion || !overlayRef.current) return;
-    shownVersion.current = heatmapVersion;
-    overlayRef.current.setUrl(`${IMG_URL}?v=${encodeURIComponent(heatmapVersion)}`);
-  }, [heatmapVersion, ready]);
+    if (!map) return;
+    let frame = 0;
+    const onMove = (e: L.LeafletMouseEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const p = useAppStore.getState().heatmapVisible ? byCell.get(cellKey(e.latlng.lat, e.latlng.lng)) : undefined;
+        setHover(p ? { x: e.containerPoint.x, y: e.containerPoint.y, ...p } : null);
+      });
+    };
+    const onOut = () => { cancelAnimationFrame(frame); setHover(null); };
+    map.on("mousemove", onMove);
+    map.on("mouseout", onOut);
+    return () => { cancelAnimationFrame(frame); map.off("mousemove", onMove); map.off("mouseout", onOut); };
+  }, [map, byCell]);
+
+  // Zoom to the chosen reserve's real outline, or back to all of India.
+  const firstView = useRef(true);
+  useEffect(() => {
+    if (!map) return;
+    if (firstView.current) { firstView.current = false; if (!reserve) return; }
+    if (reserve) map.flyToBounds(L.latLngBounds(reserve.bounds), { padding: [60, 60], duration: 1.0, maxZoom: 12 });
+    else map.flyTo([INDIA_CENTER[1], INDIA_CENTER[0]], INDIA_ZOOM, { duration: 0.8 });
+  }, [map, reserve]);
 
   useEffect(() => {
-    if (!mapRef.current || forestRange === "all") return;
-    const bounds = getForestBounds(forestRange);
-    const lb = L.latLngBounds([bounds[0][0], bounds[0][1]], [bounds[1][0], bounds[1][1]]);
-    mapRef.current.flyToBounds(lb, { padding: [60, 60], duration: 1.0, maxZoom: 14 });
-  }, [forestRange, getForestBounds]);
-
-  useEffect(() => {
-    if (!mapRef.current || !flyTo) return;
-    mapRef.current.flyTo([flyTo.lat, flyTo.lon], flyTo.zoom, { duration: 1.0 });
+    if (!map || !flyTo) return;
+    map.flyTo([flyTo.lat, flyTo.lon], flyTo.zoom, { duration: 1.0 });
     setFlyTo(null);
-  }, [flyTo, setFlyTo]);
+  }, [map, flyTo, setFlyTo]);
 
   useEffect(() => {
-    if (!mapRef.current) return;
-    if (markerRef.current) { mapRef.current.removeLayer(markerRef.current); markerRef.current = null; }
+    if (!map) return;
+    if (markerRef.current) { map.removeLayer(markerRef.current); markerRef.current = null; }
     if (!selectedPoint) return;
     markerRef.current = L.circleMarker([selectedPoint.lat, selectedPoint.lon], {
       radius: 8, color: "#F97316", fillColor: "#F97316", fillOpacity: 0.5, weight: 2.5,
-    }).addTo(mapRef.current);
-  }, [selectedPoint]);
+    }).addTo(map);
+  }, [map, selectedPoint]);
+
+  const band = hover ? riskBand(hover.risk) : null;
 
   return (
     <>
-      <div ref={container} className="absolute inset-0 z-0 bg-slate-100" />
-      <ActiveFireLayer map={mapRef.current} visible={firmsVisible} />
-      <RegionOverlay map={mapRef.current} reserve={forestRange} />
-      <AlertMarkerLayer map={mapRef.current} visible={true} />
-      {loading && (
-        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-white/60">
-          <div className="flex flex-col items-center gap-3 rounded-xl bg-white/90 px-8 py-5 shadow-xl">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-            <p className="text-[13px] font-medium text-slate-500">Loading wildfire data...</p>
+      <div ref={container} className="absolute inset-0 z-0 bg-[#1f1f1f]" />
+      <ActiveFireLayer map={map} visible={firmsVisible} />
+      <RegionOverlay map={map} reserveId={reserve?.id ?? null} />
+      <AlertMarkerLayer map={map} visible={alertsVisible} />
+      {hover && band && (
+        <div
+          className="pointer-events-none absolute z-[35] rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-white shadow-lg ring-1 ring-white/10"
+          style={{ left: hover.x + 14, top: hover.y + 14 }}
+        >
+          <div className="flex items-center gap-1.5 font-semibold">
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: band.color }} />
+            {band.label} · {hover.risk.toFixed(1)}%
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-slate-300">
+            cell {hover.lat.toFixed(1)}°N, {hover.lon.toFixed(1)}°E
           </div>
         </div>
       )}

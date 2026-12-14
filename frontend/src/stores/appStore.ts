@@ -1,13 +1,5 @@
 import { create } from "zustand";
-
-const RESERVE_BOUNDS: Record<string, [[number, number], [number, number]]> = {
-  all: [[6.5, 67.0], [38.0, 98.0]],
-  corbett: [[29.44, 78.68], [29.65, 79.12]],
-  kanha: [[22.24, 80.42], [22.41, 80.74]],
-  periyar: [[9.44, 77.00], [9.64, 77.33]],
-  similipal: [[21.68, 86.05], [21.88, 86.45]],
-  kaziranga: [[26.56, 93.02], [26.73, 93.38]],
-};
+import type { Reserve } from "@/hooks/useReserves";
 
 interface AppState {
   viewState: { latitude: number; longitude: number; zoom: number };
@@ -24,9 +16,12 @@ interface AppState {
   selectedPoint: { lat: number; lon: number; featureName?: string; featureType?: string } | null;
   setSelectedPoint: (pt: { lat: number; lon: number; featureName?: string; featureType?: string } | null) => void;
 
-  activeReserve: string;
-  setActiveReserve: (r: string) => void;
-  getReserveBounds: (r: string) => [[number, number], [number, number]];
+  alertsVisible: boolean;
+  setAlertsVisible: (v: boolean) => void;
+
+  /** Reserve chosen on the dashboard; null = all of India. */
+  activeReserve: Reserve | null;
+  setActiveReserve: (r: Reserve | null) => void;
 
   flyTo: { lat: number; lon: number; zoom: number } | null;
   setFlyTo: (p: { lat: number; lon: number; zoom: number } | null) => void;
@@ -47,9 +42,11 @@ export const useAppStore = create<AppState>((set) => ({
   selectedPoint: null,
   setSelectedPoint: (p) => set({ selectedPoint: p }),
 
-  activeReserve: "all",
+  alertsVisible: true,
+  setAlertsVisible: (v) => set({ alertsVisible: v }),
+
+  activeReserve: null,
   setActiveReserve: (r) => set({ activeReserve: r }),
-  getReserveBounds: (r) => RESERVE_BOUNDS[r] || RESERVE_BOUNDS.all,
 
   flyTo: null,
   setFlyTo: (p) => set({ flyTo: p }),

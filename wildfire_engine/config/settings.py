@@ -21,18 +21,28 @@ INDIA_BOUNDS = {
     "lon_min": 68.1, "lon_max": 97.4,
 }
 
+# Risk bands for the model's fire-risk score (0-1). The heatmap image, /model-info and the
+# frontend (frontend/src/lib/risk.ts) all use these; keep the three in step.
 RISK_TIERS = {
-    "low": (0.00, 0.20),
-    "moderate": (0.20, 0.40),
-    "high": (0.40, 0.65),
-    "extreme": (0.65, 1.01),
+    "very_low": (0.00, 0.20),
+    "low": (0.20, 0.40),
+    "moderate": (0.40, 0.50),
+    "elevated": (0.50, 0.60),
+    "high": (0.60, 0.70),
+    "very_high": (0.70, 0.80),
+    "severe": (0.80, 0.90),
+    "extreme": (0.90, 1.01),
 }
 
 RISK_COLOURS = {
-    "low": "#2ecc71",
-    "moderate": "#f1c40f",
-    "high": "#e67e22",
-    "extreme": "#c0392b",
+    "very_low": "#15803D",
+    "low": "#84CC16",
+    "moderate": "#FACC15",
+    "elevated": "#F59E0B",
+    "high": "#F97316",
+    "very_high": "#EF4444",
+    "severe": "#B91C1C",
+    "extreme": "#7E22CE",
 }
 
 

@@ -25,29 +25,29 @@ def model_info():
         features.append({"name": f, "label": label, "category": cat})
 
     risk_tiers = [
-        {"name": name, "range": f"{lo*100:.0f}–{(hi*100 if hi <= 1 else (hi-0.01)*100):.0f}%", "color": RISK_COLOURS[name]}
+        {"name": name.replace("_", " "), "range": f"{lo*100:.0f}–{min(hi, 1.0)*100:.0f}%", "color": RISK_COLOURS[name]}
         for name, (lo, hi) in RISK_TIERS.items()
     ]
 
     pipeline = [
-        {"stage": "Weather Fetching", "desc": "Open-Meteo gives live temperature, humidity and wind speed at the point"},
-        {"stage": "Feature Engineering", "desc": "Month (sine/cosine), VPD, VPD x wind, plus EVI and elevation from the nearest grid cell"},
-        {"stage": "XGBoost Inference", "desc": "The trained model gives the probability of a fire detection"},
-        {"stage": "Risk Mapping", "desc": "Probability mapped to risk tiers (Low/Moderate/High/Very High/Extreme)"},
+        {"stage": "Live weather", "desc": "Open-Meteo gives the current temperature, humidity and wind speed for each 0.5° map cell (about 1,100 places, refreshed every 3 hours)"},
+        {"stage": "Inputs", "desc": "Month (sine/cosine), VPD and VPD x wind are worked out from the weather; EVI and elevation come from the nearest research grid cell"},
+        {"stage": "Model score", "desc": "The XGBoost model gives a fire-risk score from 0 to 100% for each cell"},
+        {"stage": "Risk bands", "desc": "Each score is put in one of 8 bands, from Very Low (under 20%) to Extreme (90% and over)"},
     ]
 
     model_files = list(ENGINE_DIR.glob("*.pkl")) + list(ENGINE_DIR.glob("models/*.pkl")) + list(ENGINE_DIR.glob("models/v2/*.pkl"))
     has_model = len(model_files) > 0
 
-    # Test-set results of the research run, and importances read from the served model itself
+    # Test-set results of the research paper (scripts/data/build_model_metrics.py), and importances read from the served model itself
     saved = {}
     metrics_file = ENGINE_DIR / "data" / "v2" / "model_metrics.json"
     if metrics_file.exists():
         saved = json.loads(metrics_file.read_text(encoding="utf-8"))
     benchmarks = saved.get("benchmarks", [])
-    served = next((b for b in benchmarks if b["selected"]), None)
-    metrics = {k: served[k] for k in ("accuracy", "precision", "recall", "f1", "roc")} if served else None
-    metrics_available = served is not None
+    principal = next((b for b in benchmarks if b["selected"]), None)  # the paper's main model
+    metrics = {k: principal[k] for k in ("accuracy", "precision", "recall", "f1", "roc")} if principal else None
+    metrics_available = principal is not None
 
     # SHAP
     shap_available = False
@@ -85,11 +85,6 @@ def model_info():
             except Exception:
                 pass
 
-    experiments = [
-        {"name": b["model"], "test_set": saved.get("test_set", ""), "status": "served" if b["selected"] else "compared",
-         "metrics": {k: round(b[k], 4) for k in ("accuracy", "f1", "roc")}}
-        for b in benchmarks
-    ]
 
     feature_importance = []
     try:
@@ -124,33 +119,27 @@ def model_info():
                 pass
 
     return {
-        "algorithm": "XGBoost (Gradient Boosted Trees)",
-        "framework": "scikit-learn / XGBoost",
-        "target": "Binary classification — fire detected (yes/no)",
-        "version": "V2",
+        "target": "Does a 0.25° grid cell have a satellite-detected fire on a given day (yes/no)",
         "benchmarks": benchmarks,
         "test_set": saved.get("test_set", ""),
+        "paper": {k: saved.get(k) for k in ("paper_title", "dataset", "ci_note", "principal_model", "thresholds", "calibration", "ablation_reference_auc", "source", "built")},
+        "sensitivity": saved.get("sensitivity", []),
+        "served_model": saved.get("served_model"),
+        "lozo": saved.get("lozo", []),
+        "sampling": saved.get("sampling", []),
+        "ablation": saved.get("ablation", []),
+        "shap": saved.get("shap", []),
+        "monthly": saved.get("monthly", []),
         "model_loaded": has_model,
         "model_path": str(engine_config.default_model_path),
         "features": features,
         "risk_tiers": risk_tiers,
         "pipeline": pipeline,
-        "config": {
-            "grid_resolution": engine_config.grid_resolution,
-            "risk_threshold_high": engine_config.risk_threshold_high,
-            "risk_threshold_critical": engine_config.risk_threshold_critical,
-            "evi_fallback": engine_config.evi_fallback,
-            "spread_risk_threshold": engine_config.spread_risk_threshold,
-            "random_seed": engine_config.random_seed,
-            "test_size": engine_config.test_size,
-            "cv_folds": engine_config.cv_folds,
-        },
         "metrics_available": metrics_available,
         "metrics": metrics,
         "shap_available": shap_available,
         "has_model_file": has_model,
         "rag_stats": rag_stats,
-        "experiments": experiments,
         "feature_importance": feature_importance,
         "research": research,
     }

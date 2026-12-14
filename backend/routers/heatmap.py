@@ -46,7 +46,7 @@ def _load_saved() -> None:
 _load_saved()
 
 _INDIA_POLY = None
-_GEOJSON_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "india.geojson"
+_GEOJSON_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "india_ne10m_mainland.geojson"
 
 
 def _load_india():
@@ -56,7 +56,7 @@ def _load_india():
     if not _GEOJSON_PATH.exists():
         return None
     from shapely.geometry import shape, Point
-    with open(_GEOJSON_PATH) as f:
+    with open(_GEOJSON_PATH, encoding="utf-8") as f:
         gj = json.load(f)
     polys = []
     for feat in gj.get("features", []):
@@ -142,6 +142,13 @@ def current_points() -> tuple[list[dict], str, int]:
 
 
 def _background_worker():
+    # A heatmap saved by the last run that is still recent is shown as it is; the first refresh waits
+    # until it is due, so a restart does not ask Open-Meteo for ~1,100 places again.
+    with _lock:
+        age = time.time() - _cache_epoch if _heatmap_cache and not _cache_missing else None
+    if age is not None and age < REFRESH_SECONDS:
+        logger.info(f"Heatmap from {_cache_time} reused; next refresh in {int(REFRESH_SECONDS - age)} s")
+        time.sleep(REFRESH_SECONDS - age)
     while True:
         try:
             ok = _refresh_cache()

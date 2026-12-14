@@ -178,8 +178,8 @@ export default function ForestOpsPage() {
                     <MapIcon className="h-4 w-4 text-emerald-400" />
                   </div>
                   <div>
-                    <h1 className="text-[15px] font-bold text-white leading-tight tracking-tight">Forest Operations Hub</h1>
-                    <p className="text-[11px] text-slate-500">GIS &middot; Geo-Fencing &middot; Risk Analysis</p>
+                    <h1 className="text-[15px] font-bold text-white leading-tight tracking-tight">Reserve Risk Analysis</h1>
+                    <p className="text-[11px] text-slate-500">Model fire risk, live weather and map layers per reserve</p>
                   </div>
                 </div>
                 <div className="mt-4">

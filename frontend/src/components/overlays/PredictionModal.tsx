@@ -4,25 +4,10 @@ import { useMemo } from "react";
 import { useAppStore } from "@/stores/appStore";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import { usePrediction } from "@/hooks/usePrediction";
-import { PANEL, RISK_COLORS } from "@/lib/constants";
+import { PANEL } from "@/lib/constants";
+import { riskBand } from "@/lib/risk";
 import { m as motion, AnimatePresence } from "framer-motion";
 import { X, Thermometer, Droplets, Wind, MapPin, Activity } from "lucide-react";
-
-function riskTier(risk: number): keyof typeof RISK_COLORS {
-  if (risk < 20) return "low";
-  if (risk < 40) return "moderate";
-  if (risk < 65) return "high";
-  if (risk < 85) return "veryHigh";
-  return "extreme";
-}
-
-function riskLabel(risk: number): string {
-  if (risk < 20) return "Low";
-  if (risk < 40) return "Moderate";
-  if (risk < 65) return "High";
-  if (risk < 85) return "Very High";
-  return "Extreme";
-}
 
 function findNearest(lat: number, lon: number, points: Array<{ lat: number; lon: number; risk: number }>) {
   let best = points[0];
@@ -55,7 +40,7 @@ export default function PredictionModal() {
   // Risk comes from the model's prediction for this exact point (/predict), not the nearest heatmap cell.
   const modelRisk: number | null = typeof weather?.wildfire_risk === "number" ? weather.wildfire_risk : null;
   const risk = modelRisk ?? 0;
-  const tier = riskTier(risk);
+  const band = riskBand(risk);
 
   return (
     <AnimatePresence>
@@ -129,8 +114,8 @@ export default function PredictionModal() {
 
                 <div className="rounded-lg bg-slate-50 p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[13px] text-slate-500">Fire Risk</span>
-                    <span className="text-[13px] font-semibold text-slate-700">{riskLabel(risk)}</span>
+                    <span className="text-[13px] text-slate-500">Fire risk score</span>
+                    <span className="text-[13px] font-semibold text-slate-700">{band.label}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="h-2 flex-1 rounded-full bg-slate-200">
@@ -138,11 +123,11 @@ export default function PredictionModal() {
                         className="h-2 rounded-full transition-all"
                         style={{
                           width: `${Math.min(100, risk)}%`,
-                          backgroundColor: RISK_COLORS[tier],
+                          backgroundColor: band.color,
                         }}
                       />
                     </div>
-                    <span className="text-[13px] font-bold tabular-nums" style={{ color: RISK_COLORS[tier] }}>
+                    <span className="text-[13px] font-bold tabular-nums" style={{ color: band.color }}>
                       {risk.toFixed(1)}%
                     </span>
                   </div>
@@ -151,8 +136,8 @@ export default function PredictionModal() {
                 <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
                   <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                   <span className="text-[12px] text-blue-700">
-                    Model prediction for this point.
-                    {nearest && <> Nearest heatmap cell: {nearest.risk.toFixed(1)}%.</>}
+                    Model score for this exact point from live Open-Meteo weather.
+                    {nearest && <> Map cell here: {nearest.risk.toFixed(1)}%.</>}
                   </span>
                 </div>
               </div>
