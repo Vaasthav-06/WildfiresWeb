@@ -5,7 +5,7 @@ services:
     dockerfilePath: ./deploy/Dockerfile
     envVars:
       - key: ALLOWED_ORIGINS
-        value: https://wildfires-web.vercel.app,https://wildfiresweb.onrender.com,http://localhost:3000
+        value: https://wildfires-web-eta.vercel.app,https://wildfiresweb.onrender.com,http://localhost:3000
       - key: FIRMS_API_KEY
         sync: false
       - key: PYTHONPATH
