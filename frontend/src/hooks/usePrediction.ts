@@ -2,9 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/constants";
+import { fetchWithLiveWeather } from "@/lib/liveWeather";
 
 async function fetchPrediction(lat: number, lon: number) {
-  const res = await fetch(api(`/api/v1/predict?lat=${lat}&lon=${lon}`));
+  const res = await fetchWithLiveWeather(api(`/api/v1/predict?lat=${lat}&lon=${lon}`), lat, lon);
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     throw new Error(body?.detail ?? "Could not get a prediction. Check that the server is running.");

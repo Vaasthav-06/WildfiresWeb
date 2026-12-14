@@ -154,10 +154,14 @@ class WildfirePredictor:
             probs = calibrator.predict(probs)
         return np.asarray(probs, dtype=np.float64)
 
-    def predict(self, lat: float, lon: float) -> dict:
+    def predict(self, lat: float, lon: float, weather: dict | None = None) -> dict:
+        """`weather` = live readings the caller already has; otherwise they are fetched here."""
         from ..weather.client import weather_client
 
-        weather = weather_client.fetch_current(lat, lon)
+        if weather is None:
+            weather = weather_client.fetch_current(lat, lon)
+        else:
+            self._ensure_loaded()
         temp = weather["temperature"]
         humidity = weather["humidity"]
         wind = weather["wind"]

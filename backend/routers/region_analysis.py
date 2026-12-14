@@ -2,8 +2,9 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from backend.services.ttl_cache import TTLCache
+from backend.services.visitor_weather import visitor_weather
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["region-analysis"])
@@ -87,25 +88,26 @@ _region_cache = TTLCache(ttl_seconds=300)
 
 
 @router.get("/region-analysis/{region}")
-def region_analysis(region: str):
+def region_analysis(region: str, weather: dict | None = Depends(visitor_weather)):
     if region not in REGION_CENTERS:
         raise HTTPException(status_code=404, detail=f"Unknown region: {region}")
     cached = _region_cache.get(region)
     if cached is not None:
         return cached
-    result = _region_analysis_uncached(region)
-    _region_cache.set(region, result)
+    result = _region_analysis_uncached(region, weather)
+    if weather is None:
+        _region_cache.set(region, result)
     return result
 
 
-def _region_analysis_uncached(region: str):
+def _region_analysis_uncached(region: str, weather: dict | None = None):
     from wildfire_engine.inference.predictor import predictor
     from wildfire_engine.inference.feature_engineering import build_features
     from wildfire_engine.weather.client import WeatherUnavailable
 
     lat, lon = REGION_CENTERS[region]
     try:
-        result = predictor.predict(lat, lon)
+        result = predictor.predict(lat, lon, weather)
     except WeatherUnavailable:
         raise HTTPException(503, "Live weather is unavailable, so no analysis can be made right now.")
     except Exception as e:
