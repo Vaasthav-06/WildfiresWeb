@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, Download, Info, Loader2, RotateCcw } from "lucide-react";
-import { api } from "@/lib/constants";
 import {
   ha, type Analysis, type ChangeKey, type Filters, type Patch,
 } from "@/lib/encroachment";
@@ -39,6 +38,33 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
   );
 }
 
+function save(name: string, type: string, body: string) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const fileName = (a: Analysis, region: string) => `${region}_change_${a.before.year}_${a.after.year}`;
+
+function downloadGeojson(a: Analysis, region: string) {
+  save(`${fileName(a, region)}.geojson`, "application/geo+json", JSON.stringify({
+    type: "FeatureCollection", name: `${region} ${a.before.year}-${a.after.year} forest change`,
+    source: "Sentinel-2 L2A yearly composites; see the method on the land cover change page",
+    features: a.features.features,
+  }));
+}
+
+function downloadCsv(a: Analysis, region: string) {
+  const cols = ["id", "label", "zone", "area_ha", "pixels", "lat", "lon", "confidence", "agreement",
+    "lc_before", "lc_after", "ndvi_before", "ndvi_after", "d_ndvi", "d_nbr", "d_bsi", "inside_pct"];
+  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = a.features.features.map((f) => cols.map((c) => cell((f.properties as unknown as Record<string, unknown>)[c])).join(","));
+  save(`${fileName(a, region)}.csv`, "text/csv", [cols.join(","), ...rows].join("\n"));
+}
+
 function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: string; filters: Filters; onFilters: (f: Filters) => void }) {
   const s = a.summary;
   const forestRow = a.transitions_ha[0] ?? [];
@@ -46,7 +72,6 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
   const lcMax = Math.max(1, ...a.land_cover.flatMap((l) => [l.before_ha, l.after_ha]));
   const toggleClass = (k: ChangeKey) =>
     onFilters({ ...filters, classes: filters.classes.includes(k) ? filters.classes.filter((c) => c !== k) : [...filters.classes, k] });
-  const q = `before=${a.before.year}&after=${a.after.year}`;
   const partial = [a.before, a.after].filter((y) => !y.complete_year);
 
   return (
@@ -129,17 +154,17 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
           {a.model.oob_agreement !== null && (
             <li>Land-cover model agrees with its WorldCover training labels on <b>{Math.round(a.model.oob_agreement * 100)}%</b> of held-out samples. This is not a field accuracy.</li>
           )}
-          <li>Computed {new Date(a.computed_at).toLocaleDateString("en-IN")} in {a.compute_seconds}s; cached since then.</li>
+          <li>Computed {new Date(a.computed_at).toLocaleDateString("en-IN")} in {a.compute_seconds}s.</li>
         </ul>
       </section>
 
       <div className="flex gap-2">
-        <a href={api(`/api/v1/encroachment/${regionId}/export.geojson?${q}`)} download className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-slate-700">
+        <button onClick={() => downloadGeojson(a, regionId)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-slate-700">
           <Download className="h-3.5 w-3.5" /> GeoJSON
-        </a>
-        <a href={api(`/api/v1/encroachment/${regionId}/export.csv?${q}`)} download className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-200">
+        </button>
+        <button onClick={() => downloadCsv(a, regionId)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-200">
           <Download className="h-3.5 w-3.5" /> CSV table
-        </a>
+        </button>
       </div>
     </div>
   );
@@ -250,8 +275,8 @@ export default function ResultsPanel(props: Props) {
           {status === "pending" && (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
-              <p className="text-[13px] font-semibold text-slate-700">Analysing satellite images…</p>
-              <p className="text-[12px] leading-relaxed text-slate-500">A pair analysed before opens at once. A new pair takes from a few seconds up to about a minute for the largest reserve.</p>
+              <p className="text-[13px] font-semibold text-slate-700">Loading the results…</p>
+              <p className="text-[12px] leading-relaxed text-slate-500">Saved results for this pair of years.</p>
             </div>
           )}
           {status === "error" && (

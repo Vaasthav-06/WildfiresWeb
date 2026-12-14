@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { api } from "@/lib/constants";
+import { useImageBounds } from "@/hooks/useEncroachment";
 import type { Overlay, Patch, Region } from "@/lib/encroachment";
 
 interface Props {
@@ -28,22 +28,21 @@ interface Props {
 
 const BASE = "https://server.arcgisonline.com/ArcGIS/rest/services";
 
-/** Tile URL; `v` makes browsers fetch new tiles when the data or rendering changes. */
-function tileUrl(region: string, before: number, after: number, overlay: Overlay, v: { tiles: string; analysis: string },
+/** Saved map image of a layer; `v` makes browsers fetch new ones when the analysis changes. */
+function imageUrl(region: string, before: number, after: number, overlay: Overlay, v: string,
   side?: "before" | "after"): string | null {
-  const p = `/api/v1/encroachment/${region}/tiles`;
-  const t = "{z}/{x}/{y}.png";
+  const p = `/landcover/${region}/img`;
   switch (overlay.kind) {
     case "index": {
       const year = (side ?? overlay.year) === "before" ? before : after;
-      return api(`${p}/index/${year}/${overlay.index}/${t}?v=${v.tiles}`);
+      return `${p}/index-${year}-${overlay.index}.png?v=${v}`;
     }
     case "delta":
-      return api(`${p}/delta/${before}/${after}/${overlay.index}/${t}?v=${v.tiles}`);
+      return `${p}/delta-${before}-${after}-${overlay.index}.png?v=${v}`;
     case "landcover":
-      return api(`${p}/class/${before}/${after}/${side ?? overlay.year}/${t}?v=${v.tiles}.${v.analysis}`);
+      return `${p}/class-${before}-${after}-${side ?? overlay.year}.png?v=${v}`;
     case "change":
-      return api(`${p}/class/${before}/${after}/change/${t}?v=${v.tiles}.${v.analysis}`);
+      return `${p}/class-${before}-${after}-change.png?v=${v}`;
     default:
       return null;
   }
@@ -54,7 +53,7 @@ export default function ChangeMap(props: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const boundary = useRef<L.GeoJSON | null>(null);
-  const tiles = useRef<L.TileLayer[]>([]);
+  const tiles = useRef<L.ImageOverlay[]>([]);
   const patchLayer = useRef<L.GeoJSON | null>(null);
   const byId = useRef(new Map<string, L.Path>());
   const marker = useRef<L.CircleMarker | null>(null);
@@ -106,6 +105,7 @@ export default function ChangeMap(props: Props) {
   }, [region]);
 
   // Overlay tiles (one layer, or two for the before/after swipe).
+  const imageBounds = useImageBounds(region?.id ?? null).data;
   const swipeOn = swipe !== null;
   useEffect(() => {
     const map = mapRef.current;
@@ -117,16 +117,15 @@ export default function ChangeMap(props: Props) {
     const canSwipe = swipeOn && (overlay.kind === "index" || overlay.kind === "landcover");
     const sides: ("before" | "after" | undefined)[] = canSwipe ? ["before", "after"] : [undefined];
     tiles.current = sides.flatMap((side) => {
-      const url = tileUrl(region.id, before, after, overlay, { tiles: tileVersion, analysis: analysisVersion }, side);
-      if (!url) return [];
-      return [L.tileLayer(url, {
-        pane: side === "before" ? "overlayBefore" : "overlayAfter",
-        opacity, maxZoom: 17, maxNativeZoom: 16, crossOrigin: true, keepBuffer: 4, updateWhenZooming: false,
+      const url = imageUrl(region.id, before, after, overlay, `${tileVersion}.${analysisVersion}`, side);
+      if (!url || !imageBounds) return [];
+      return [L.imageOverlay(url, imageBounds, {
+        pane: side === "before" ? "overlayBefore" : "overlayAfter", opacity, className: "heatmap-img",
       }).addTo(map)];
     });
     // opacity is applied by its own effect
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [region, before, after, overlay, analysed, swipeOn, tileVersion, analysisVersion]);
+  }, [region, before, after, overlay, analysed, swipeOn, tileVersion, analysisVersion, imageBounds]);
 
   useEffect(() => { tiles.current.forEach((t) => t.setOpacity(opacity)); }, [opacity]);
 

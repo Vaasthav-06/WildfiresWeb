@@ -1,27 +1,25 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/constants";
 import { fetchJson } from "@/lib/fetchJson";
-import type { Analysis, PointInfo, RegionsResponse } from "@/lib/encroachment";
+import type { Analysis, RegionsResponse } from "@/lib/encroachment";
 
+// The results are static files made by scripts/data/export_landcover_static.py: the deployed server has
+// neither the satellite images nor the memory to analyse them.
 export function useEncroachmentRegions() {
   return useQuery({
     queryKey: ["encroachment", "regions"],
-    queryFn: () => fetchJson<RegionsResponse>(api("/api/v1/encroachment/regions"), { timeoutMs: 20_000 }),
+    queryFn: () => fetchJson<RegionsResponse>("/landcover/regions.json", { timeoutMs: 20_000 }),
     staleTime: 30 * 60_000,
     refetchOnWindowFocus: false,
   });
 }
 
-/** Change analysis of a reserve between two years. A pair analysed before loads at once;
- *  a new pair is computed on the server first (up to about a minute for the largest reserve). */
+/** Saved change analysis of a reserve between two years. */
 export function useEncroachmentAnalysis(region: string | null, before: number | null, after: number | null) {
   return useQuery({
     queryKey: ["encroachment", "analysis", region, before, after],
-    queryFn: ({ signal }) =>
-      // `r=2`: skips copies cached by browsers before responses were revalidated (ETag).
-      fetchJson<Analysis>(api(`/api/v1/encroachment/${region}/analysis?before=${before}&after=${after}&r=2`), { timeoutMs: 180_000, signal }),
+    queryFn: ({ signal }) => fetchJson<Analysis>(`/landcover/${region}/${before}-${after}.json`, { timeoutMs: 60_000, signal }),
     enabled: !!region && before !== null && after !== null && before < after,
     staleTime: Infinity,
     gcTime: 15 * 60_000,
@@ -30,13 +28,12 @@ export function useEncroachmentAnalysis(region: string | null, before: number | 
   });
 }
 
-export function usePointInfo(region: string | null, before: number | null, after: number | null, at: { lat: number; lon: number } | null) {
+/** Corner coordinates of a reserve's map images. */
+export function useImageBounds(region: string | null) {
   return useQuery({
-    queryKey: ["encroachment", "point", region, before, after, at?.lat, at?.lon],
-    queryFn: ({ signal }) =>
-      fetchJson<PointInfo>(api(`/api/v1/encroachment/${region}/point?before=${before}&after=${after}&lat=${at!.lat}&lon=${at!.lon}`), { signal }),
-    enabled: !!region && !!at && before !== null && after !== null,
+    queryKey: ["encroachment", "bounds", region],
+    queryFn: () => fetchJson<[[number, number], [number, number]]>(`/landcover/${region}/bounds.json`),
+    enabled: !!region,
     staleTime: Infinity,
-    retry: 0,
   });
 }

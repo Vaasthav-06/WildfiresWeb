@@ -2,11 +2,11 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { useEncroachmentAnalysis, useEncroachmentRegions, usePointInfo } from "@/hooks/useEncroachment";
+import { useEncroachmentAnalysis, useEncroachmentRegions } from "@/hooks/useEncroachment";
 import Toolbar from "@/components/encroachment/Toolbar";
 import ResultsPanel from "@/components/encroachment/ResultsPanel";
 import LayerPanel from "@/components/encroachment/LayerPanel";
-import { PatchCard, PointCard } from "@/components/encroachment/InfoCard";
+import { PatchCard } from "@/components/encroachment/InfoCard";
 import { DEFAULT_FILTERS, applyFilters, ha, type Filters, type Overlay, type Patch } from "@/lib/encroachment";
 
 const ChangeMap = dynamic(() => import("@/components/encroachment/ChangeMap"), {
@@ -61,27 +61,26 @@ export default function EncroachmentPage() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
-  const [point, setPoint] = useState<{ lat: number; lon: number } | null>(null);
 
   const analysisQ = useEncroachmentAnalysis(region?.id ?? null, before, after);
   const a = analysisQ.data;
   const all = a?.features.features ?? NO_PATCHES;
   const visible = useMemo(() => applyFilters(all, filters), [all, filters]);
   const selected = selectedId ? all.find((f) => f.properties.id === selectedId)?.properties ?? null : null;
-  const pointQ = usePointInfo(region?.id ?? null, before, after, point);
 
-  const resetSelection = () => { setSelectedId(null); setPoint(null); };
+  const resetSelection = () => { setSelectedId(null); };
   const chooseRegion = (id: string) => { setRegionId(id); setPair(null); setSwipe(null); resetSelection(); };
   const chooseYears = (b: number, af: number) => { if (region && b < af) { setPair({ region: region.id, before: b, after: af }); resetSelection(); } };
-  const selectPatch = useCallback((id: string) => { setSelectedId(id); setPoint(null); }, []);
-  const focusPatch = useCallback((id: string) => { setSelectedId(id); setPoint(null); setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 })); }, []);
-  const clickMap = useCallback((lat: number, lon: number) => { setSelectedId(null); setPoint({ lat, lon }); }, []);
+  const selectPatch = useCallback((id: string) => { setSelectedId(id); }, []);
+  const focusPatch = useCallback((id: string) => { setSelectedId(id); setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 })); }, []);
+  // Pixel values need the satellite images, which are not online: a map click only closes the card.
+  const clickMap = useCallback(() => setSelectedId(null), []);
 
   const swipeAllowed = overlay.kind === "index" || overlay.kind === "landcover";
   const swipeShown = swipe !== null && swipeAllowed;
   const status = regionsQ.isError ? "Could not load the reserves."
-    : analysisQ.isFetching ? "Analysing…"
-    : analysisQ.isError ? "Analysis failed"
+    : analysisQ.isFetching ? "Loading…"
+    : analysisQ.isError ? "Could not load"
     : a ? `${ha(a.summary.loss_inside_ha)} forest loss inside, ${a.summary.loss_patches_inside.toLocaleString("en-IN")} patches`
     : "";
 
@@ -101,7 +100,7 @@ export default function EncroachmentPage() {
         showPatches={showPatches}
         selectedId={selectedId}
         focus={focus}
-        point={point}
+        point={null}
         onPatchClick={selectPatch}
         onMapClick={clickMap}
       />
@@ -159,13 +158,9 @@ export default function EncroachmentPage() {
         </div>
       </div>
 
-      {(selected || point) && before !== null && after !== null && (
+      {selected && before !== null && after !== null && (
         <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center sm:inset-x-auto sm:right-20">
-          {selected ? (
-            <PatchCard p={selected} before={before} after={after} onClose={() => setSelectedId(null)} />
-          ) : point ? (
-            <PointCard at={point} info={pointQ.data} loading={pointQ.isFetching} error={pointQ.error?.message} before={before} after={after} onClose={() => setPoint(null)} />
-          ) : null}
+          <PatchCard p={selected} before={before} after={after} onClose={() => setSelectedId(null)} />
         </div>
       )}
     </div>
