@@ -1,113 +1,31 @@
-# Deployment Guide — Wildfires India
+# Deployment (current free hosting)
 
-## Prerequisites
+For the institute server see `../DEPLOYMENT_GUIDE.md` (step by step, settings, backups, rollback) and `../INFRASTRUCTURE_REQUIREMENTS.md`.
 
-- Node.js 20+
-- Python 3.11+
-- Docker (optional, for containerized deployment)
-- Vercel account (frontend)
-- Render account (backend)
-- NASA FIRMS API key (free at https://firms.modaps.eosdis.nasa.gov/api/)
+## Current setup
+| Part | Where | Configured by |
+|---|---|---|
+| Frontend | Vercel, root directory `frontend` | Vercel dashboard: `NEXT_PUBLIC_API_URL` = the Render backend URL (fixed at build time) |
+| Backend | Render web service `wildfiresweb`, Docker (`deploy/Dockerfile`) | `deploy/render.yaml` + Render dashboard secrets |
+| Database | Neon PostgreSQL + PostGIS | `DATABASE_URL` on Render |
+| Heatmap | GitHub Actions (`.github/workflows/heatmap.yml`), 4 times a day, `heatmap-data` branch | `HEATMAP_SNAPSHOT_URL` (set in `deploy/Dockerfile`) |
 
----
+Render environment variables: `ALLOWED_ORIGINS` (the Vercel address), `FIRMS_API_KEY`, `DATABASE_URL`, `JWT_SECRET` (set it: without it a random secret is used per start), `SENTINEL_HUB_CLIENT_ID/SECRET`. Leave `RAG_ENABLED` unset on the free 512 MB instance. All other options in `../.env.example` are optional and default to the current behaviour.
 
-## Environment Variables
-
-### Frontend (`.env.local`)
-
+## Local development
+```powershell
+powershell scripts\dev\start_backend.ps1          # backend on :8000 (loads .env)
+cd frontend; npm install; npm run dev             # frontend on :3000
 ```
-NEXT_PUBLIC_API_URL=https://wildfires-india-api.onrender.com
-```
+Backend tests: `venv\Scripts\python.exe -m unittest discover -s backend/tests -t .`
 
-### Backend (`.env`)
-
-```
-PORT=8000
-ALLOWED_ORIGINS=https://wildfires-india.vercel.app
-FIRMS_API_KEY=your_nasa_firms_key
-```
-
----
-
-## Local Development
-
-### Backend
-
-```bash
-pip install -r backend/requirements.txt
-pip install sentence-transformers faiss-cpu xgboost scikit-learn
-python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-### Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-### Docker
-
-```bash
-docker compose up --build
-```
-
-Frontend: http://localhost:3000  
-Backend: http://localhost:8000
-
----
-
-## Vercel Deployment (Frontend)
-
-1. Push repository to GitHub
-2. Import project in Vercel
-3. Framework: Next.js
-4. Root Directory: `frontend`
-5. Add environment variable: `NEXT_PUBLIC_API_URL` = your Render backend URL
-6. Deploy
-
----
-
-## Render Deployment (Backend)
-
-1. Create new Web Service on Render
-2. Connect GitHub repository
-3. Root Directory: (leave blank — project root)
-4. Build Command: `pip install -r backend/requirements.txt && pip install sentence-transformers faiss-cpu xgboost scikit-learn`
-5. Start Command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-6. Add environment variables:
-   - `PYTHONPATH` = `/opt/render/project/src`
-   - `ALLOWED_ORIGINS` = `https://your-app.vercel.app`
-   - `FIRMS_API_KEY` = your NASA FIRMS key
-7. Plan: Free (512MB RAM, 750hrs/month)
-8. Deploy
-
----
-
-## Production Checklist
-
-- [ ] `FIRMS_API_KEY` set in Render
-- [ ] `ALLOWED_ORIGINS` matches Vercel domain
-- [ ] `NEXT_PUBLIC_API_URL` matches Render URL
-- [ ] Health endpoint returns 200
-- [ ] CORS allows frontend origin
-- [ ] Heatmap loads without errors
-- [ ] Prediction API responds
-- [ ] Active fires load (if FIRMS key set)
-- [ ] Chatbot works
-- [ ] Build passes with no errors
-
----
+## Checklist after a deploy
+- `https://wildfiresweb.onrender.com/health` returns `{"status":"ok"}`; `/ready` shows database, model, heatmap and FIRMS state.
+- The Vercel site loads the heatmap, satellite fires and the reserve pages without console errors.
+- `ALLOWED_ORIGINS` on Render matches the Vercel address exactly.
 
 ## Troubleshooting
-
-**"Failed to fetch" errors**: Check `NEXT_PUBLIC_API_URL` matches the Render backend URL exactly.
-
-**Blank map**: Verify CORS origins include the frontend domain.
-
-**No active fires**: Set `FIRMS_API_KEY` environment variable on Render.
-
-**Cold start slow**: First request triggers model download (~90MB). Allow 30-60s for first response.
-
-**Memory exceeded**: Free tier is 512MB. If the app exceeds this, try reducing workers to 1.
+- **"Failed to fetch"**: `NEXT_PUBLIC_API_URL` on Vercel does not match the Render URL (rebuild after changing it), or CORS origins differ.
+- **Slow first request**: the free Render instance sleeps when idle; the first call wakes it (30–60 s).
+- **No active fires**: `FIRMS_API_KEY` missing or invalid (see `/ready`).
+- **429 "Too many ..."**: a rate limit was reached; limits are set by the `RATE_*` variables.

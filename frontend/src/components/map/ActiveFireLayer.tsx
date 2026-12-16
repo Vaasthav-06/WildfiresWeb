@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { useActiveFires } from "@/hooks/useActiveFires";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 const CONF_COLOR: Record<string, string> = { h: "#FF3B30", n: "#FF9500", l: "#FFCC00" };
 const CONF_LABEL: Record<string, string> = { h: "High", n: "Nominal", l: "Low" };
@@ -42,11 +43,11 @@ export default function ActiveFireLayer({ map, visible }: Props) {
         `<div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.6;color:#334155">` +
         `<div style="font-weight:700;color:#DC2626;margin-bottom:4px">Satellite fire detection</div>` +
         `${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}<br>` +
-        `Fire radiative power: <b>${d.frp} MW</b><br>` +
+        `Fire radiative power: <b>${d.frp_reported === false ? "not reported" : `${d.frp} MW`}</b><br>` +
         `Brightness: <b>${d.brightness} K</b><br>` +
         `Confidence: <b>${CONF_LABEL[d.confidence] ?? d.confidence}</b><br>` +
         `Seen: ${seen(d.time_utc)}<br>` +
-        `<span style="color:#94a3b8">NASA FIRMS · ${d.instrument} ${SATELLITE[d.satellite] ?? d.satellite}</span></div>`,
+        `<span style="color:#94a3b8">NASA FIRMS · ${escapeHtml(d.instrument)} ${escapeHtml(SATELLITE[d.satellite] ?? d.satellite)}</span></div>`,
       ).addTo(group);
     }
     layerRef.current = group;

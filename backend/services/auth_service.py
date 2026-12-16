@@ -1,13 +1,13 @@
-import os
 import logging
 import bcrypt
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
-from backend.services.database import query, execute, execute_returning
+from backend import settings
+from backend.services.database import execute, execute_returning, query_strict
 
 logger = logging.getLogger(__name__)
 
-JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret-change-in-production")
+JWT_SECRET = settings.JWT_SECRET
 ACCESS_EXPIRE_MINUTES = 15
 REFRESH_EXPIRE_DAYS = 7
 
@@ -25,6 +25,7 @@ def create_access_token(user_id: int, role: str) -> str:
     payload = {
         "sub": str(user_id),
         "role": role,
+        "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=ACCESS_EXPIRE_MINUTES),
     }
@@ -35,21 +36,27 @@ def create_refresh_token(user_id: int) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
+        "type": "refresh",
         "iat": now,
         "exp": now + timedelta(days=REFRESH_EXPIRE_DAYS),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
-def decode_token(token: str) -> dict | None:
+def decode_token(token: str, expected_type: str = "access") -> dict | None:
+    """Payload of a valid token of the expected type ("access" or "refresh"), else None."""
     try:
-        return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except JWTError:
         return None
+    if payload.get("type") != expected_type:
+        return None
+    return payload
 
 
 def authenticate_user(email: str, password: str) -> dict | None:
-    rows = query(
+    # Raises DatabaseUnavailable on an outage, so the caller can answer 503 instead of "wrong password".
+    rows = query_strict(
         "SELECT id, email, role, full_name, password_hash, is_active, created_at, last_login FROM users WHERE email = %s",
         (email.lower().strip(),),
     )
@@ -87,15 +94,20 @@ def create_user(email: str, password: str, full_name: str = None, role: str = "v
 
 
 def get_user_by_id(user_id: int) -> dict | None:
-    rows = query(
+    rows = query_strict(
         "SELECT id, email, role, full_name, is_active, created_at, last_login FROM users WHERE id = %s",
         (user_id,),
     )
     return rows[0] if rows else None
 
 
+def get_user_by_email(email: str) -> dict | None:
+    rows = query_strict("SELECT id FROM users WHERE email = %s", (email.lower().strip(),))
+    return rows[0] if rows else None
+
+
 def list_users() -> list[dict]:
-    return query(
+    return query_strict(
         "SELECT id, email, role, full_name, is_active, created_at, last_login FROM users ORDER BY id"
     )
 

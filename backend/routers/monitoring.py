@@ -1,18 +1,23 @@
 """Satellite monitoring and change detection API."""
 
+import csv
+import io
 import threading
 import uuid
 import time
 import logging
 import json
 from datetime import date
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel
-from backend.services.database import query, query_strict, execute, execute_returning, DatabaseUnavailable
+from backend import settings
+from backend.middleware.auth_middleware import require_admin
+from backend.middleware.rate_limit import rate_limit
+from backend.services.database import query, query_strict, execute, DatabaseUnavailable
 from backend.services.satellite_provider import (
     get_provider, SatelliteScanResult, DATA_SOURCE_PREFIX, DATA_SOURCE, season_dates, validate_period,
-    EARLIEST_DATE, MAX_PERIOD_DAYS, CLOUD_FILTER_PCT,
+    EARLIEST_DATE, MAX_PERIOD_DAYS, CLOUD_FILTER_PCT, SatelliteBudgetExceeded, budget, _scan_slots,
 )
 
 logger = logging.getLogger(__name__)
@@ -20,6 +25,16 @@ router = APIRouter(prefix="/api/v1/monitoring", tags=["monitoring"])
 
 _scheduler_running = False
 _scheduler_interval = 86400  # 24 hours
+
+_sat_limit = rate_limit("satellite", settings.RATE_SATELLITE_PER_HOUR, 3600, "satellite measurements")
+_img_limit = rate_limit("satellite-image", settings.RATE_SAT_IMAGE_PER_HOUR, 3600, "satellite pictures")
+
+
+def _strict(sql: str, params: tuple = None) -> list[dict]:
+    try:
+        return query_strict(sql, params)
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
 
 
 class ScanRequest(BaseModel):
@@ -84,7 +99,7 @@ def get_scan_history(limit: int = Query(20, ge=1, le=100)):
     ]
 
 
-@router.post("/scan")
+@router.post("/scan", dependencies=[Depends(_sat_limit)])
 def run_scan(req: ScanRequest):
     try:
         before, after, source = _periods(req)
@@ -94,7 +109,16 @@ def run_scan(req: ScanRequest):
     if not provider.is_available():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Cannot log in to the Copernicus satellite service. Check the Sentinel Hub keys.")
-    result = provider.analyze_periods(req.zone_id, before, after, data_source=source)
+    slots = _scan_slots()
+    if not slots.acquire(timeout=90):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "The server is busy with other satellite measurements. Try again in a minute.")
+    try:
+        result = provider.analyze_periods(req.zone_id, before, after, data_source=source)
+    except SatelliteBudgetExceeded as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    finally:
+        slots.release()
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail="No clear Sentinel-2 images were found for one of the periods (too cloudy or no "
@@ -104,17 +128,20 @@ def run_scan(req: ScanRequest):
     return result.to_dict()
 
 
-@router.get("/ndvi-image")
+@router.get("/ndvi-image", dependencies=[Depends(_img_limit)])
 def ndvi_image(zone_id: int, start: date, end: date):
     """PNG of the measured per-pixel median NDVI of a zone in one period."""
     try:
         validate_period(start, end, "Period")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
-    rows = query("SELECT ST_AsGeoJSON(geom) AS geojson FROM zones WHERE id = %s AND geom IS NOT NULL", (zone_id,))
+    rows = _strict("SELECT ST_AsGeoJSON(geom) AS geojson FROM zones WHERE id = %s AND geom IS NOT NULL", (zone_id,))
     if not rows:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
-    png = get_provider().ndvi_image(json.loads(rows[0]["geojson"]), start, end)
+    try:
+        png = get_provider().ndvi_image(json.loads(rows[0]["geojson"]), start, end)
+    except SatelliteBudgetExceeded as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     if png is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No satellite picture for this period")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
@@ -138,18 +165,23 @@ def _run_scan_all(job_id: str, before_year: int, after_year: int) -> None:
             with _scan_jobs_lock:
                 _scan_jobs[job_id]["progress"] = {"done": i, "total": len(zones)}
         outcome = {"status": "done", "result": {"scanned": len(zones), "results": results, "provider": provider.get_source_name()}}
+    except SatelliteBudgetExceeded as e:
+        outcome = {"status": "failed", "error": str(e)}
     except Exception as e:
         logger.error(f"scan-all job {job_id} failed: {e}")
-        outcome = {"status": "failed", "error": str(e)}
+        outcome = {"status": "failed", "error": "The scan stopped because of a server error."}
     with _scan_jobs_lock:
         _scan_jobs[job_id].update(outcome)
 
 
 @router.post("/scan-all", status_code=status.HTTP_202_ACCEPTED)
-def scan_all_zones(before_year: int = 2019, after_year: int = 2025):
-    """Start a scan of all reserves in the background; poll GET /scan-all/{job_id}."""
+def scan_all_zones(before_year: int = Query(2019, ge=2015, le=2100), after_year: int = Query(2025, ge=2015, le=2100),
+                   _: dict = Depends(require_admin)):
+    """Start a scan of all reserves in the background (admins only); poll GET /scan-all/{job_id}."""
     job_id = uuid.uuid4().hex
     with _scan_jobs_lock:
+        if any(j["status"] == "running" for j in _scan_jobs.values()):
+            raise HTTPException(status.HTTP_409_CONFLICT, "A scan of all reserves is already running.")
         if len(_scan_jobs) >= _MAX_SCAN_JOBS:
             _scan_jobs.pop(next(iter(_scan_jobs)))
         _scan_jobs[job_id] = {"job_id": job_id, "status": "running", "progress": {"done": 0, "total": None}}
@@ -197,40 +229,38 @@ def start_monitoring_scheduler():
 
 
 @router.get("/export/csv")
-def export_csv(zone_id: int = None):
+def export_csv(zone_id: int | None = None):
     if zone_id:
-        rows = query(
+        rows = _strict(
             "SELECT * FROM monitoring_scans WHERE zone_id = %s AND data_source LIKE %s ORDER BY created_at DESC",
             (zone_id, DATA_SOURCE_PREFIX + "%"),
         )
     else:
-        rows = query("SELECT * FROM monitoring_scans WHERE data_source LIKE %s ORDER BY created_at DESC LIMIT 100",
-                     (DATA_SOURCE_PREFIX + "%",))
+        rows = _strict("SELECT * FROM monitoring_scans WHERE data_source LIKE %s ORDER BY created_at DESC LIMIT 100",
+                       (DATA_SOURCE_PREFIX + "%",))
 
     if not rows:
         return "No data"
 
-    header = "id,zone_id,before_year,after_year,before_ndvi,after_ndvi,ndvi_change,severity,confidence,affected_area_ha,data_source,created_at\n"
-    body = "\n".join(
-        f"{r['id']},{r['zone_id']},{r['before_year']},{r['after_year']},"
-        f"{r['before_ndvi']},{r['after_ndvi']},{r['ndvi_change']},"
-        f"{r['severity']},{r['confidence']},{r['affected_area_ha']},"
-        f"{r['data_source']},{r['created_at'].isoformat()}"
-        for r in rows
-    )
-    from fastapi.responses import Response
-    return Response(content=header + body, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=monitoring_report.csv"})
+    cols = ["id", "zone_id", "before_year", "after_year", "before_ndvi", "after_ndvi", "ndvi_change",
+            "severity", "confidence", "affected_area_ha", "data_source", "created_at"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([r["created_at"].isoformat() if c == "created_at" else r[c] for c in cols])
+    return Response(content=buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=monitoring_report.csv"})
 
 
 @router.get("/provider")
 def get_provider_info():
     p = get_provider()  # shared provider: the login token is reused, so this is quick after the first call
-    return {"name": p.get_source_name(), "available": p.is_available()}
+    return {"name": p.get_source_name(), "available": p.is_available(), "budget": budget.status()}
 
 
 @router.get("/zone/{zone_id}")
 def get_zone_scans(zone_id: int):
-    rows = query(
+    rows = _strict(
         "SELECT * FROM monitoring_scans WHERE zone_id = %s AND data_source LIKE %s ORDER BY created_at DESC LIMIT 10",
         (zone_id, DATA_SOURCE_PREFIX + "%"),
     )
@@ -246,13 +276,19 @@ def get_zone_scans(zone_id: int):
 
 
 @router.get("/encroachment/{zone_id}")
-def detect_encroachment(zone_id: int, before_year: int = 2019, after_year: int = 2025):
-    zone = query("SELECT name, type, area_ha FROM zones WHERE id = %s", (zone_id,))
+def detect_encroachment(zone_id: int, before_year: int = 2019, after_year: int = 2025,
+                        _: dict = Depends(require_admin)):
+    # Not used by any page; admin-only so it cannot spend the satellite quota. Its risk_level values are
+    # fixed numbers per NDVI-change band, not a measured score.
+    zone = _strict("SELECT name, type, area_ha FROM zones WHERE id = %s", (zone_id,))
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
 
     provider = get_provider()
-    result = provider.analyze_zone(zone_id, before_year, after_year)
+    try:
+        result = provider.analyze_zone(zone_id, before_year, after_year)
+    except SatelliteBudgetExceeded as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     if not result:
         raise HTTPException(status_code=404, detail="No data for this zone")
 

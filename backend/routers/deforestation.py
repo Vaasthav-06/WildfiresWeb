@@ -9,12 +9,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
+from backend import settings
+from backend.middleware.rate_limit import rate_limit
 from backend.services.database import DatabaseUnavailable, query, query_strict
 from backend.services.satellite_provider import (
-    CLOUD_FILTER_PCT, DATA_SOURCE, DATA_SOURCE_PREFIX, browser_link, get_provider, season_dates,
+    CLOUD_FILTER_PCT, DATA_SOURCE, DATA_SOURCE_PREFIX, SatelliteBudgetExceeded, _scan_slots, browser_link,
+    get_provider, season_dates,
 )
 from backend.services.vegetation_trend import SERIES_FIRST_YEAR, TREND_THRESHOLD, summarize
 
@@ -29,7 +32,7 @@ VEGETATED_THRESHOLD = 0.4
 _ZONES_TTL_S = 600  # stored values change only when the seeding script runs
 _zones_cache: tuple[float, dict] | None = None
 _zones_lock = threading.Lock()
-_area_slots = threading.BoundedSemaphore(2)  # live measurements at once (Sentinel Hub quota)
+_sat_limit = rate_limit("satellite", settings.RATE_SATELLITE_PER_HOUR, 3600, "satellite measurements")
 
 
 def _last_complete_year() -> int:
@@ -137,7 +140,7 @@ def _area_km2(s: float, w: float, n: float, e: float) -> float:
     return (n - s) * 111.32 * (e - w) * 111.32 * math.cos(math.radians((n + s) / 2))
 
 
-@router.post("/analyze-area")
+@router.post("/analyze-area", dependencies=[Depends(_sat_limit)])
 def analyze_area(body: AreaRequest):
     """Measure a drawn rectangle live from Sentinel-2, one value per year (same method as the zones)."""
     s, n = sorted((body.south, body.north))
@@ -160,13 +163,16 @@ def analyze_area(body: AreaRequest):
 
     geometry = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
     years = list(range(SERIES_FIRST_YEAR, _last_complete_year() + 1))
-    if not _area_slots.acquire(timeout=90):
+    slots = _scan_slots()  # shared with NDVI Change scans (Sentinel Hub quota)
+    if not slots.acquire(timeout=90):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy measuring other areas. Try again in a minute.")
     try:
         with ThreadPoolExecutor(max_workers=len(years)) as pool:
             stats = list(pool.map(lambda y: provider.fetch_period_stats(geometry, *season_dates(y)), years))
+    except SatelliteBudgetExceeded as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     finally:
-        _area_slots.release()
+        slots.release()
 
     yearly = []
     for year, st in zip(years, stats):

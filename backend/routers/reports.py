@@ -1,29 +1,46 @@
-"""AI Report download endpoints."""
+"""PDF report download endpoints."""
 
-from fastapi import APIRouter, Query
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
+
+from backend import settings
+from backend.middleware.rate_limit import rate_limit
 from backend.services.report_service import generate_fire_risk_pdf, generate_deforestation_pdf
+from backend.services.ttl_cache import TTLCache
 
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
+_limit = rate_limit("reports", settings.RATE_REPORTS_PER_MIN, 60, "report downloads")
+_pdf_cache = TTLCache(ttl_seconds=300, max_items=64)  # building a PDF takes CPU; the data changes slowly
+Lang = Literal["en", "hi"]
 
 
-@router.get("/fire-risk")
-def download_fire_risk_report(lang: str = Query("en")):
-    pdf = generate_fire_risk_pdf(lang=lang)
+def _pdf(key: tuple, build) -> bytes:
+    pdf = _pdf_cache.get(key)
+    if pdf is None:
+        pdf = bytes(build())
+        _pdf_cache.set(key, pdf)
+    return pdf
+
+
+@router.get("/fire-risk", dependencies=[Depends(_limit)])
+def download_fire_risk_report(lang: Lang = Query("en")):
+    pdf = _pdf(("fire-risk", lang), lambda: generate_fire_risk_pdf(lang=lang))
     filename = "bharat_van_agni_vishleshan.pdf" if lang == "hi" else "india_fire_risk_analysis.pdf"
     return Response(
-        content=bytes(pdf),
+        content=pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 
-@router.get("/deforestation")
-def download_deforestation_report(zone_id: int = Query(None), lang: str = Query("en")):
-    pdf = generate_deforestation_pdf(zone_id, lang=lang)
+@router.get("/deforestation", dependencies=[Depends(_limit)])
+def download_deforestation_report(zone_id: int | None = Query(None), lang: Lang = Query("en")):
+    pdf = _pdf(("deforestation", zone_id, lang), lambda: generate_deforestation_pdf(zone_id, lang=lang))
     filename = "van_katayi_riport.pdf" if lang == "hi" else "deforestation_trend_report.pdf"
     return Response(
-        content=bytes(pdf),
+        content=pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )

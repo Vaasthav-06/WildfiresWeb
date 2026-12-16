@@ -5,7 +5,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`WILDFIRE_WEB/` is the web app of the wildfire research project. It is a **nested git repo** inside `C:\dev\wildfire_v2` (the parent repo has its own `CLAUDE.md` for the research code; its rule "never retrain or regenerate results" applies here too). Windows, PowerShell. No test suite and no Python linter exist in this repo.
+`WILDFIRE_WEB/` is the web app of the wildfire research project. It is a **nested git repo** inside `C:\dev\wildfire_v2` (the parent repo has its own `CLAUDE.md` for the research code; its rule "never retrain or regenerate results" applies here too). Windows, PowerShell. No Python linter; backend tests are in `backend/tests/` (unittest, offline).
 
 ## Commands
 Backend (run from `WILDFIRE_WEB/`, always with `PYTHONPATH=.`; use this folder's `venv`, the parent venv lacks `python-jose`):
@@ -13,6 +13,7 @@ Backend (run from `WILDFIRE_WEB/`, always with `PYTHONPATH=.`; use this folder's
 powershell scripts\dev\start_backend.ps1                     # loads .env, uvicorn --reload on :8000
 $env:PYTHONPATH="."; venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000
 venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+venv\Scripts\python.exe -m unittest discover -s backend/tests -t .   # 24 offline tests (no DB, no outside APIs)
 ```
 Frontend (`cd frontend`): `npm install`, `npm run dev` (:3000), `npm run build`, `npm run lint`. **Read `frontend/AGENTS.md` first**: this Next.js 16 / React 19 differs from older versions; check `frontend/node_modules/next/dist/docs/` before writing Next code.
 Docker (context is the repo root, so run it with the file path): `docker compose -f deploy/docker-compose.yml up --build`. Render uses `deploy/render.yaml` -> `deploy/Dockerfile`.
@@ -39,6 +40,17 @@ Running the production build locally: after `npm run build`, copy `public` and `
 - **Real data only:** every number the site shows must come from a real, cited source (Sentinel-2, FIRMS, OpenStreetMap, SRTM, Open-Meteo, the research repo's stored results). Do not add made-up, random or "demo" values; if data is missing, show that it is missing. `routers/model_info.py` reads metrics from `data/v2/model_metrics.json`.
 - **Naming trap:** `routers/tiles.py` holds heatmap image helpers (imported by `heatmap.py`); `routers/tile_route.py` is the actual tile route.
 - **Static data:** `frontend/public/gis/*.geojson` (OSM boundaries, fences and per-region layers from `scripts/data/fetch_real_geodata.py`; `gis/boundaries/` from `scripts/imagery/fetch_boundaries.py`), `frontend/public/gis/fire_history/` (see Commands), `frontend/public/research.md` (rendered by the `/research` page, do not delete), `data/imagery/*` (2 GB, git-ignored GeoTIFFs plus small `*_wc_samples.npz`), `models/lc_rf_*.joblib` (per-reserve land-cover RF classifiers, git-ignored).
+
+## Production / institute server (since 16 Dec 2026)
+- **Two modes, one codebase:** every option is an env var read in `backend/settings.py`; unset = today's Vercel + Render + Neon behaviour. The institute server uses only its own files in `deploy/server/` (`Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml`, `nginx/wildfire.conf.template`, `.env.server.example`, `scripts/`). Do not change `deploy/Dockerfile`, `deploy/render.yaml`, `deploy/docker-compose.yml` or `frontend/Dockerfile` for the server. Docs: `PRODUCTION_AUDIT.md`, `IMPLEMENTATION_PLAN.md`, `DEPLOYMENT_GUIDE.md`, `INFRASTRUCTURE_REQUIREMENTS.md`, `TEST_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`.
+- **Pending:** move the database from Neon to PostGIS on the server at deployment (about 31 Dec 2026 – 5 Jan 2027), only with the owner's go-ahead (`deploy/server/scripts/migrate_neon_to_postgis.sh`, guide §C). Next.js is 16.5.2 (security update, 16 Dec 2026).
+- **Rate limits** (`backend/middleware/rate_limit.py`, in memory, per client = last `X-Forwarded-For` entry) on login (+ per-e-mail lockout), refresh, chat, reports, predict and the satellite tools. **Satellite quota:** `satellite_provider.budget` caps Sentinel Hub calls per UTC day (`SAT_DAILY_BUDGET`, cache hits free) and `_scan_slots()` allows 2 measurements at once; `scan-all` and `/monitoring/encroachment/{id}` are admin-only.
+- **Database:** `services/database.py` has its own pool (waits up to `DB_POOL_WAIT_SECONDS` for a connection, keeps idle ones max 2 min, discards all idle ones after a dead one, `SET LOCAL statement_timeout` per query so it works through Neon's PgBouncer). Request handlers use `query_strict`/`execute_strict` and answer 503 on an outage; `query()` returning `[]` is only for background code.
+- **Auth:** tokens carry `type` (`access`/`refresh`); `JWT_SECRET` missing = random per process (required with `APP_ENV=production`). Frontend `AuthProvider` stores `wf_refresh` and renews every 12 min.
+- **Chatbot:** `RAG_ENABLED=1` loads sentence-transformers + FAISS (+~340 MB); index and `metadata.json` are built by `python -m backend.rag.build_index` from `backend/knowledge/*.json` entries with `content`.
+- **Health:** `/health` = process up; `/ready` = database, model, heatmap age, FIRMS age, satellite budget, chatbot (503 only when a configured DB is down).
+- **Map tooltips:** Leaflet treats tooltip/popup strings as HTML; wrap data values in `escapeHtml` (`frontend/src/lib/escapeHtml.ts`).
+- **API base URL:** `NEXT_PUBLIC_API_URL` set but empty = same address (`/api/...`, server behind Nginx); unset = local dev address.
 
 ## Config and gotchas
 - Env vars (see `.env.example`): `ALLOWED_ORIGINS` (comma list, CORS), `FIRMS_API_KEY`, `DATABASE_URL`, `JWT_SECRET`, `SENTINEL_HUB_CLIENT_ID/SECRET`, `PORT`. `MODEL_PATH` in `.env.example` is not read by any code. `.env` is git-ignored; keys were once committed to history and should be treated as leaked.

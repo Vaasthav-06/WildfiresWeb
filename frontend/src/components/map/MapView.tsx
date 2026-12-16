@@ -20,6 +20,8 @@ import { useHeatmapSummary, type HeatPoint } from "@/hooks/useHeatmap";
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
 const ESRI_ATTR = "Map © Esri, HERE, Garmin, OpenStreetMap contributors · Outline © Natural Earth";
 const SAT_ATTR = "Imagery © Esri, Maxar, Earthstar Geographics, USDA, USGS, GIS User Community · Outline © Natural Earth";
+// Open-Meteo data is CC BY 4.0: credit it and say the risk layer is derived (modelled) from it.
+const DATA_ATTR = ' · Risk modelled from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> weather (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Fires: NASA FIRMS';
 const HALF = HEATMAP_CELL_DEG / 2;
 
 interface Hover { x: number; y: number; cell: HeatPoint }
@@ -80,11 +82,11 @@ export default function MapView() {
     // Two backgrounds: a dark map for the risk colours (with terrain shading that gives hills and
     // valleys their real shape) and real satellite photos (Esri World Imagery).
     const dark = [
-      L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: ESRI_ATTR, maxNativeZoom: 16 }),
+      L.tileLayer(`${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: ESRI_ATTR + DATA_ATTR, maxNativeZoom: 16 }),
       L.tileLayer(`${ESRI}/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 15, opacity: 0.55, className: "terrain-tiles" }),
     ];
     const satellite = [
-      L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { attribution: SAT_ATTR, maxNativeZoom: 18 }),
+      L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { attribution: SAT_ATTR + DATA_ATTR, maxNativeZoom: 18 }),
     ];
     basesRef.current = { dark, satellite };
     for (const l of useAppStore.getState().baseMap === "satellite" ? satellite : dark) l.addTo(m);

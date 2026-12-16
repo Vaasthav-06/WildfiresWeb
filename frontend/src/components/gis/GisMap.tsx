@@ -7,6 +7,7 @@ import {
   BASEMAPS, ZONE_COLORS, fmtCoord, osmKind,
   type Basemap, type Detection, type FenceRegion, type LayerKey, type OsmKind, type PastFire, type Selection, type ZoneProps,
 } from "@/lib/geofence";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props {
   fences: FenceRegion[];
@@ -126,7 +127,7 @@ export default function GisMap(props: Props) {
         },
         onEachFeature: (f, layer) => {
           const p = f.properties as ZoneProps;
-          layer.bindTooltip(`<b>${p.name}</b><br>${p.kind_label} · ${p.area_km2.toLocaleString("en-IN")} km²`, { sticky: true, className: "gis-tip" });
+          layer.bindTooltip(`<b>${escapeHtml(p.name)}</b><br>${escapeHtml(p.kind_label)} · ${p.area_km2.toLocaleString("en-IN")} km²`, { sticky: true, className: "gis-tip" });
           layer.on("click", (e: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e);
             cb.current.onSelect({ kind: "zone", z: p, lat: e.latlng.lat, lon: e.latlng.lng });
@@ -170,7 +171,7 @@ export default function GisMap(props: Props) {
             ? { color: "#FDE68A", weight: 2, opacity: 0.9, fillOpacity: isArea ? 0.15 : 0 }
             : { color: "#38BDF8", weight: isArea ? 1 : 2, opacity: 0.95, fillColor: "#38BDF8", fillOpacity: isArea ? 0.35 : 0 },
         });
-        if (name) layer.bindTooltip(name, { sticky: true, className: "gis-tip" });
+        if (name) layer.bindTooltip(escapeHtml(name), { sticky: true, className: "gis-tip" });
         layer.on("click", (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           cb.current.onSelect({ kind: "osm", osm: kind, name, category: p.category, lat: e.latlng.lat, lon: e.latlng.lng });
@@ -180,7 +181,7 @@ export default function GisMap(props: Props) {
         const [lon, lat] = f.geometry.coordinates as [number, number];
         const m = L.circleMarker([lat, lon], { pane: "osmPoints", radius: kind === "village" ? 5 : 4.5, color: "#fff", weight: 1.5, fillColor: OSM_POINT[kind], fillOpacity: 1 });
         if (name) {
-          m.bindTooltip(name, { permanent: true, direction: "right", offset: [6, 0], className: "gis-label" });
+          m.bindTooltip(escapeHtml(name), { permanent: true, direction: "right", offset: [6, 0], className: "gis-label" });
           m.on("mouseover", () => m.getTooltip()?.getElement()?.classList.add("gis-label-hover"));
           m.on("mouseout", () => m.getTooltip()?.getElement()?.classList.remove("gis-label-hover"));
         }
@@ -221,7 +222,7 @@ export default function GisMap(props: Props) {
       const m = L.circleMarker([d.lat, d.lon], {
         renderer, radius: r, color: "#fff", weight: 1.5, fillColor: d.status === "inside" ? "#DC2626" : "#F59E0B", fillOpacity: 0.95,
       });
-      m.bindTooltip(`<b>Fire ${d.id}</b><br>${d.status === "inside" ? "Inside fence" : `${d.distance_km} km outside`}`, { className: "gis-tip", direction: "top", offset: [0, -r] });
+      m.bindTooltip(`<b>Fire ${escapeHtml(d.id)}</b><br>${d.status === "inside" ? "Inside fence" : `${d.distance_km} km outside`}`, { className: "gis-tip", direction: "top", offset: [0, -r] });
       m.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stopPropagation(e); cb.current.onSelect({ kind: "fire", d }); });
       m.addTo(group);
     }

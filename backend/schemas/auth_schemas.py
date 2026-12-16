@@ -1,11 +1,15 @@
-from pydantic import BaseModel, EmailStr
-from typing import Optional
 from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Role = Literal["admin", "analyst", "viewer"]
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=255)
+    password: str = Field(max_length=128)
 
 
 class TokenResponse(BaseModel):
@@ -16,17 +20,25 @@ class TokenResponse(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = Field(max_length=2048)
 
 
 class UserCreate(BaseModel):
-    email: str
-    password: str
-    full_name: Optional[str] = None
-    role: str = "viewer"
+    email: str = Field(max_length=255, pattern=_EMAIL)
+    password: str = Field(min_length=8, max_length=128)
+    full_name: Optional[str] = Field(None, max_length=255)
+    role: Role = "viewer"
+
+
+class UserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Optional[Role] = None
+    full_name: Optional[str] = Field(None, max_length=255)
+    is_active: Optional[bool] = None
 
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: int
     email: str
     role: str
@@ -35,21 +47,29 @@ class UserOut(BaseModel):
     created_at: datetime
     last_login: Optional[datetime]
 
-    class Config:
-        from_attributes = True
-
 
 class ZoneCreate(BaseModel):
-    name: str
-    type: str
-    state: Optional[str] = None
-    district: Optional[str] = None
-    area_ha: Optional[float] = None
-    metadata: dict = {}
+    name: str = Field(min_length=1, max_length=255)
+    type: str = Field(min_length=1, max_length=50)
+    state: Optional[str] = Field(None, max_length=100)
+    district: Optional[str] = Field(None, max_length=100)
+    area_ha: Optional[float] = Field(None, ge=0)
+    metadata: dict = Field(default_factory=dict)
     geojson: Optional[dict] = None
 
 
+class ZoneUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    type: Optional[str] = Field(None, min_length=1, max_length=50)
+    state: Optional[str] = Field(None, max_length=100)
+    district: Optional[str] = Field(None, max_length=100)
+    area_ha: Optional[float] = Field(None, ge=0)
+    metadata: Optional[dict] = None
+
+
 class ZoneOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: int
     name: str
     type: str
@@ -59,8 +79,5 @@ class ZoneOut(BaseModel):
     metadata: dict
     created_at: datetime
 
-    class Config:
-        from_attributes = True
 
-
-TokenResponse.update_forward_refs()
+TokenResponse.model_rebuild()

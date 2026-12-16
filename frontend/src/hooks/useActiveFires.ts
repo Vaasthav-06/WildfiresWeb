@@ -8,6 +8,8 @@ import { INDIA_OUTLINE_URL, inside, outerRings, type OutlineGeoJSON } from "@/li
 export interface FireDetection {
   lat: number; lon: number; brightness: number; frp: number; date: string; confidence: string;
   time_utc: string; satellite: string; instrument: string; daynight: string;
+  /** false when NASA FIRMS gave no fire radiative power for this detection (frp is then 0). */
+  frp_reported?: boolean;
 }
 
 /**

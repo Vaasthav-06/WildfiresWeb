@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useAppStore } from "@/stores/appStore";
 import { useQueryFetch } from "@/hooks/useQueryFetch";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props {
   regionId: string;
@@ -181,7 +182,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
               dashArray: zoneType === "core_zone" ? "" : "4 4",
             }),
           });
-          layer.bindTooltip(feature.properties?.name || zoneType, {
+          layer.bindTooltip(escapeHtml(feature.properties?.name || zoneType), {
             permanent: false,
             direction: "center",
           });
@@ -241,7 +242,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
                 });
               }
             });
-            if (name) layer.bindTooltip(`💧 ${name}`, { permanent: false });
+            if (name) layer.bindTooltip(`💧 ${escapeHtml(name)}`, { permanent: false });
             layer.addTo(wGroup);
           } else if (type === "building" || type === "road") {
             const layer = L.geoJSON(feature as any, {
@@ -262,7 +263,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
                 });
               }
             });
-            if (name) layer.bindTooltip(`🏗 ${name}`, { permanent: false });
+            if (name) layer.bindTooltip(`🏗 ${escapeHtml(name)}`, { permanent: false });
             layer.addTo(bGroup);
           } else if (type === "landmark" || type === "entry_point" || type === "watchtower" || type === "office") {
             const icons: Record<string, string> = {
@@ -286,7 +287,7 @@ export default function RegionMap({ regionId, center, bounds }: Props) {
                 feature.geometry.coordinates[0],
               ];
               const marker = L.marker(coords, { icon });
-              if (name) marker.bindTooltip(name, { permanent: false, direction: "top", offset: [0, -14] });
+              if (name) marker.bindTooltip(escapeHtml(name), { permanent: false, direction: "top", offset: [0, -14] });
               marker.on("click", (e: any) => {
                 L.DomEvent.stopPropagation(e);
                 const trigger = (mapRef.current as any)?._triggerPrediction;

@@ -27,3 +27,12 @@ wildfire_ensemble.pkl
 *.xml
 frontend/node_modules
 frontend/.next
+# local-only folders (not in git; kept out of any image built from a working copy)
+venv
+data/cache
+data/backup_*
+data/imagery/**/*.tif
+data/imagery/**/*.tiff
+docs/archive
+deploy/server/.env.server
+backups

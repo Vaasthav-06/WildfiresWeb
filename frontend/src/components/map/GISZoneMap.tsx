@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "@/lib/constants";
 import { useQueryFetch } from "@/hooks/useQueryFetch";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface ZoneFeature {
   id: number; name: string; type: string; state?: string; area_ha?: number;
@@ -84,8 +85,8 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
             });
             layer.bindTooltip(
               `<div style="font-family:Inter;font-size:12px;line-height:1.5;max-width:200px">
-                <b style="color:#1E293B;font-size:13px">${z.name}</b><br/>
-                <span style="color:#64748B">${TYPE_LABELS[z.type] || z.type} · ${z.state || ""}</span>
+                <b style="color:#1E293B;font-size:13px">${escapeHtml(z.name)}</b><br/>
+                <span style="color:#64748B">${escapeHtml(TYPE_LABELS[z.type] || z.type)} · ${escapeHtml(z.state || "")}</span>
                 ${z.area_ha ? `<br/><span style="color:#94A3B8;font-size:10px">${(z.area_ha / 1000).toFixed(1)}k ha</span>` : ""}
               </div>`,
               { direction: "top", sticky: true, opacity: 0.95 }
@@ -115,11 +116,11 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
           const marker = L.marker([p.lat, p.lon], { icon, zIndexOffset: 500 });
           marker.bindTooltip(
             `<div style="font-family:Inter;font-size:12px;line-height:1.5;max-width:180px">
-              <b style="font-size:13px">${p.emoji} ${p.name}</b><br/>
-              <span style="color:#64748B">${POI_LABELS[p.type] || p.type}</span><br/>
-              <span style="color:#94A3B8;font-size:10px">${p.zone_name}</span>
-              ${p.metadata?.contact ? `<br/><span style="color:#475569;font-size:10px">📞 ${p.metadata.contact}</span>` : ""}
-              ${p.metadata?.staff ? `<br/><span style="color:#475569;font-size:10px">👥 ${p.metadata.staff} staff</span>` : ""}
+              <b style="font-size:13px">${p.emoji} ${escapeHtml(p.name)}</b><br/>
+              <span style="color:#64748B">${escapeHtml(POI_LABELS[p.type] || p.type)}</span><br/>
+              <span style="color:#94A3B8;font-size:10px">${escapeHtml(p.zone_name)}</span>
+              ${p.metadata?.contact ? `<br/><span style="color:#475569;font-size:10px">📞 ${escapeHtml(p.metadata.contact)}</span>` : ""}
+              ${p.metadata?.staff ? `<br/><span style="color:#475569;font-size:10px">👥 ${escapeHtml(p.metadata.staff)} staff</span>` : ""}
             </div>`,
             { direction: "top", offset: [0, -12], opacity: 0.95 }
           );

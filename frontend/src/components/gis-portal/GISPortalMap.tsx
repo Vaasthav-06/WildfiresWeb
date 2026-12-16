@@ -10,6 +10,7 @@ import { ZONE_STYLE, REGION_LAYER_FILES, type ZoneType } from "@/lib/gisLayers";
 import { REGIONS } from "@/lib/regions";
 import type { Alert } from "@/hooks/useAlerts";
 import { useQueryFetch } from "@/hooks/useQueryFetch";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 type OverlayKey =
   | "boundaries"
@@ -139,7 +140,7 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
         fillOpacity: 0.95,
       });
       marker.bindTooltip(
-        `<b>${alert.zone_name}</b><br/>FRP: ${alert.frp.toFixed(1)} MW · ${alert.date}`,
+        `<b>${escapeHtml(alert.zone_name)}</b><br/>FRP: ${alert.frp.toFixed(1)} MW · ${escapeHtml(alert.date)}`,
         { direction: "top", offset: [0, -8], permanent: false },
       );
       marker.on("click", () => onAlertClick?.(alert));
@@ -169,7 +170,7 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
           }),
           onEachFeature: (feature: any, l) => {
             const p = feature.properties || {};
-            l.bindTooltip(`<b>${p.name}</b><br/>${p.state} · ${p.area}`, {
+            l.bindTooltip(`<b>${escapeHtml(p.name)}</b><br/>${escapeHtml(p.state)} · ${escapeHtml(p.area)}`, {
               permanent: true,
               direction: "center",
               className: "gis-permanent-label",
@@ -210,8 +211,8 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
             }),
           });
           l.bindTooltip(
-            `<b>${feature.properties?.name || zoneType}</b><br/>${style.label} · ${
-              feature.properties?.protection_level || ""
+            `<b>${escapeHtml(feature.properties?.name || zoneType)}</b><br/>${escapeHtml(style.label)} · ${
+              escapeHtml(feature.properties?.protection_level || "")
             }`,
             { permanent: true, direction: "center", className: "gis-permanent-label" }
           );
@@ -259,7 +260,7 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
               pointToLayer: (_f, latlng) =>
                 L.circleMarker(latlng, { radius: 5, color: "#78350F", fillColor: "#FCD34D", fillOpacity: 0.8, weight: 2 }),
             });
-            if (name) l.bindTooltip(type === "road" ? `🛤 ${name}` : `🏗 ${name}`, { permanent: true, direction: "top", className: "gis-permanent-label" });
+            if (name) l.bindTooltip(type === "road" ? `🛤 ${escapeHtml(name)}` : `🏗 ${escapeHtml(name)}`, { permanent: true, direction: "top", className: "gis-permanent-label" });
             l.addTo(bGroup);
           } else if (["landmark", "entry_point", "watchtower", "office"].includes(type)) {
             if (geomType === "Point") {
@@ -289,7 +290,7 @@ export default function GISPortalMap({ activeRegion, visibleLayers, onFeatureCli
                 popupAnchor: [0, -32]
               });
               const marker = L.marker(coords, { icon });
-              if (name) marker.bindTooltip(name, { permanent: true, direction: "top", offset: [0, -20], className: "gis-permanent-label" });
+              if (name) marker.bindTooltip(escapeHtml(name), { permanent: true, direction: "top", offset: [0, -20], className: "gis-permanent-label" });
               marker.on("click", () => onFeatureClick?.(feature.properties || {}));
               marker.addTo(lGroup);
             }

@@ -15,7 +15,7 @@ import io
 import json
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from backend.services import encroachment as enc
 from backend.services import encroachment_tiles as tiles
@@ -101,24 +101,36 @@ def get_point(region: str, before: int, after: int, lat: float = Query(..., ge=-
     return enc.point(region, before, after, lat, lon)
 
 
+def _check_tile(z: int, x: int, y: int) -> None:
+    if not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(404, "No such tile.")
+
+
+Z = Path(..., ge=0, le=20)
+
+
 def _png(data: bytes, cache: bool = True) -> Response:
     return Response(data, media_type="image/png", headers=TILE_HEADERS if cache else {"Cache-Control": "no-store"})
 
 
 @router.get("/{region}/tiles/index/{year}/{index}/{z}/{x}/{y}.png")
-def get_index_tile(region: str, year: int, index: Index, z: int, x: int, y: int):
+def get_index_tile(region: str, year: int, index: Index, x: int, y: int, z: int = Z):
+    _check_tile(z, x, y)
     _check(region, year)
     return _png(tiles.index_tile(region, year, index, z, x, y))
 
 
 @router.get("/{region}/tiles/delta/{before}/{after}/{index}/{z}/{x}/{y}.png")
-def get_delta_tile(region: str, before: int, after: int, index: Index, z: int, x: int, y: int):
+def get_delta_tile(region: str, before: int, after: int, index: Index, x: int, y: int, z: int = Z):
+    _check_tile(z, x, y)
     _check(region, before, after)
     return _png(tiles.delta_tile(region, before, after, index, z, x, y))
 
 
 @router.get("/{region}/tiles/class/{before}/{after}/{kind}/{z}/{x}/{y}.png")
-def get_class_tile(region: str, before: int, after: int, kind: Literal["before", "after", "change"], z: int, x: int, y: int):
+def get_class_tile(region: str, before: int, after: int, kind: Literal["before", "after", "change"],
+                   x: int, y: int, z: int = Z):
+    _check_tile(z, x, y)
     _check(region, before, after)
     png = tiles.class_tile(region, before, after, kind, z, x, y)
     # Not analysed yet: blank tile that the browser must not keep.

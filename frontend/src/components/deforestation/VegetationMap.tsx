@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { TREND_STYLE, type Bounds, type Zone } from "@/lib/deforestation";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props {
   zones: Zone[];
@@ -17,10 +18,6 @@ interface Props {
 
 const INDIA = L.latLngBounds([6.0, 68.0], [37.6, 97.5]);
 const AREA_STYLE: L.PathOptions = { color: "#2563EB", weight: 2, fillColor: "#3B82F6", fillOpacity: 0.12, dashArray: "6 4" };
-
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
 
 /** Leaflet map: satellite imagery, reserve outlines coloured by trend, and rectangle drawing. */
 export default function VegetationMap({ zones, selectedId, area, drawMode, onZoneClick, onAreaDrawn, onDrawCancel }: Props) {

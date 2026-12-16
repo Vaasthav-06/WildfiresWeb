@@ -1,12 +1,28 @@
 import json
 import logging
 from fastapi import APIRouter, HTTPException, Depends, status
-from backend.schemas.auth_schemas import ZoneCreate, ZoneOut
-from backend.services.database import query, execute, execute_returning, is_available
+from backend.schemas.auth_schemas import ZoneCreate, ZoneOut, ZoneUpdate
+from backend.services.database import (
+    DatabaseUnavailable, execute_returning, execute_strict, is_available, query_strict,
+)
 from backend.middleware.auth_middleware import require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+
+
+def query(sql: str, params: tuple = None) -> list[dict]:
+    try:
+        return query_strict(sql, params)
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
+
+
+def execute(sql: str, params: tuple = None) -> int:
+    try:
+        return execute_strict(sql, params)
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
 
 
 def _check_db():
@@ -15,7 +31,7 @@ def _check_db():
 
 
 @router.get("/zones", response_model=list[ZoneOut])
-def list_zones(type: str = None, state: str = None, _: dict = Depends(require_admin)):
+def list_zones(type: str | None = None, state: str | None = None, _: dict = Depends(require_admin)):
     conditions = []
     params = []
     if type:
@@ -83,9 +99,8 @@ def get_zone(zone_id: int, _: dict = Depends(require_admin)):
 
 
 @router.put("/zones/{zone_id}", response_model=ZoneOut)
-def update_zone(zone_id: int, body: dict, _: dict = Depends(require_admin)):
-    allowed = {"name", "type", "state", "district", "area_ha", "metadata"}
-    updates = {k: v for k, v in body.items() if k in allowed}
+def update_zone(zone_id: int, body: ZoneUpdate, _: dict = Depends(require_admin)):
+    updates = body.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid fields to update")
 

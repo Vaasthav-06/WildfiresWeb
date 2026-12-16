@@ -2,9 +2,18 @@
 
 import json
 from fastapi import APIRouter, HTTPException, status
-from backend.services.database import query, query_strict, DatabaseUnavailable
+from backend.services.database import query_strict, DatabaseUnavailable
+from backend.services.ttl_cache import TTLCache
 
 router = APIRouter(prefix="/api/v1/gis", tags=["gis"])
+_cache = TTLCache(ttl_seconds=120, max_items=64)  # zone outlines change only when an admin edits them
+
+
+def query(sql: str, params: tuple = None) -> list[dict]:
+    try:
+        return query_strict(sql, params)
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
 
 TYPE_COLORS = {
     "reserve": "#2563EB",
@@ -18,6 +27,9 @@ TYPE_COLORS = {
 
 @router.get("/map-data")
 def get_gis_map_data():
+    cached = _cache.get("map-data")
+    if cached is not None:
+        return cached
     try:
         rows = query_strict(
             """SELECT z.id, z.name, z.type, z.state, z.district, z.area_ha,
@@ -42,6 +54,7 @@ def get_gis_map_data():
             "geojson": geom,
             "color": TYPE_COLORS.get(r["type"], "#94A3B8"),
         })
+    _cache.set("map-data", result)
     return result
 
 

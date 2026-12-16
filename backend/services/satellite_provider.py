@@ -10,6 +10,52 @@ from abc import ABC, abstractmethod
 
 logger = logging.getLogger(__name__)
 
+
+class SatelliteBudgetExceeded(Exception):
+    """The server used its daily share of the Copernicus Sentinel Hub quota (SAT_DAILY_BUDGET)."""
+
+
+class _DailyBudget:
+    """Counts Sentinel Hub calls per UTC day (disk-cache hits are free). In memory: a restart resets it."""
+
+    def __init__(self):
+        self._day = None
+        self._used = 0
+        self._lock = threading.Lock()
+
+    def take(self, n: int = 1) -> None:
+        from backend import settings
+        today = datetime.now(timezone.utc).date()
+        with self._lock:
+            if self._day != today:
+                self._day, self._used = today, 0
+            if settings.SAT_DAILY_BUDGET > 0 and self._used + n > settings.SAT_DAILY_BUDGET:
+                raise SatelliteBudgetExceeded(
+                    "The daily limit of new satellite measurements on this server has been reached. "
+                    "Saved results are still available; new measurements are possible again tomorrow (UTC).")
+            self._used += n
+
+    def status(self) -> dict:
+        from backend import settings
+        with self._lock:
+            used = self._used if self._day == datetime.now(timezone.utc).date() else 0
+        return {"used_today": used, "daily_budget": settings.SAT_DAILY_BUDGET}
+
+
+budget = _DailyBudget()
+
+
+def _scan_slots() -> threading.BoundedSemaphore:
+    """Shared limit on satellite measurements running at the same time (SAT_MAX_CONCURRENT_SCANS)."""
+    global _SLOTS
+    if _SLOTS is None:
+        from backend import settings
+        _SLOTS = threading.BoundedSemaphore(max(1, settings.SAT_MAX_CONCURRENT_SCANS))
+    return _SLOTS
+
+
+_SLOTS: threading.BoundedSemaphore | None = None
+
 NDVI_THRESHOLDS = {
     "dense": (0.6, 1.0),
     "moderate": (0.3, 0.6),
@@ -238,6 +284,7 @@ class SentinelHubProvider(SatelliteProvider):
         self.client_secret = os.environ.get("SENTINEL_HUB_CLIENT_SECRET", "")
         self._token = None
         self._token_expiry = 0
+        self._login_failed_until = 0.0  # after a failed login, do not try again for a few minutes
         self._token_lock = threading.Lock()
 
     def get_source_name(self):
@@ -258,6 +305,8 @@ class SentinelHubProvider(SatelliteProvider):
         now = time.time()
         if self._token and now < self._token_expiry - 60:
             return self._token
+        if now < self._login_failed_until:
+            return None
 
         try:
             import requests
@@ -279,7 +328,8 @@ class SentinelHubProvider(SatelliteProvider):
                 return self._token
             logger.warning(f"Sentinel Hub auth failed: {r.status_code} — check SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET")
         except Exception as e:
-            logger.warning(f"Sentinel Hub auth error: {e}")
+            logger.warning(f"Sentinel Hub auth error: {type(e).__name__}")
+        self._login_failed_until = now + 300
         return None
 
     def fetch_period_stats(self, geometry: dict, start: date, end: date) -> dict | None:
@@ -295,6 +345,7 @@ class SentinelHubProvider(SatelliteProvider):
         token = self._get_token()
         if not token:
             return None
+        budget.take()
 
         try:
             import requests
@@ -379,6 +430,7 @@ class SentinelHubProvider(SatelliteProvider):
         token = self._get_token()
         if not token:
             return None
+        budget.take()
         try:
             import requests
             body = {
@@ -421,6 +473,7 @@ class SentinelHubProvider(SatelliteProvider):
         token = self._get_token()
         if not token:
             return None
+        budget.take()
         try:
             import requests
             end_excl = end + timedelta(days=1)

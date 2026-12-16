@@ -27,6 +27,16 @@ REGION_META = {
 _REGIONS_FILE = Path(__file__).resolve().parents[2] / "data" / "regions.json"  # built from real sources
 
 
+def risk_label(risk_pct: float) -> str:
+    """Band name for a 0-100 risk score, from the same RISK_TIERS as the map and legend (8 bands)."""
+    from wildfire_engine.config.settings import RISK_TIERS
+    score = max(0.0, min(1.0, risk_pct / 100))
+    for key, (lo, hi) in RISK_TIERS.items():
+        if lo <= score < hi:
+            return key.replace("_", " ").title()
+    return "Extreme"
+
+
 def _derive_feature_importance(features: dict) -> list[dict]:
     fdi = features.get("fire_danger_index", 0)
     moisture = features.get("moisture_stress", 0)
@@ -117,8 +127,7 @@ def _region_analysis_uncached(region: str, weather: dict | None = None):
     risk = result["wildfire_risk"]
     temp, humidity, wind_val = result["temperature"], result["humidity"], result["wind"]
     features = build_features(lat, lon, temp, humidity, wind_val, datetime.now().month)
-    label = ("Low" if risk < 20 else "Moderate" if risk < 40 else "High" if risk < 65
-             else "Very High" if risk < 85 else "Extreme")
+    label = risk_label(risk)
     model_features = predictor._bundle["features"] if predictor.is_v2 and predictor._bundle else list(features)
     area = json.loads(_REGIONS_FILE.read_text(encoding="utf-8"))[region]["area_sq_km"]
 

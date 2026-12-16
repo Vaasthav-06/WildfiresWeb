@@ -1,32 +1,38 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from backend import settings
+from backend.middleware.rate_limit import rate_limit
 
 router = APIRouter(prefix="/api/v1", tags=["chat"])
+_limit = rate_limit("chat", settings.RATE_CHAT_PER_MIN, 60, "chat messages")
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=1000)
     context: dict | None = None
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(_limit)])
 def chat(req: ChatRequest):
-    from backend.rag.retriever import retrieve, _model as _rag_model, _index as _rag_index
+    from backend.rag import retriever
 
-    if _rag_model is None or _rag_index is None:
+    if not settings.RAG_ENABLED:
+        retriever_ready = False
+    else:
+        retriever._load()  # no-op once loaded (startup preloads it in the background)
+        retriever_ready = retriever.is_ready()
+    if not retriever_ready:
         return {
             "answer": (
-                "The knowledge retrieval system is currently unavailable on this deployment tier. "
-                "The RAG model requires more memory than the free tier provides.\n\n"
-                "You can still use the prediction and heatmap features on the dashboard, "
-                "or ask me general questions about wildfire risk."
+                "The chat assistant is not available on this server right now.\n\n"
+                "You can still use the fire risk map, point predictions and the other pages."
             ),
             "sources": [],
             "confidence": 0.0,
             "intent": "System",
         }
 
-    results = retrieve(req.message, top_k=5)
+    results = retriever.retrieve(req.message, top_k=5)
     from backend.rag.response_builder import build_response
-    response = build_response(req.message, results, req.context)
-    return response
+    return build_response(req.message, results, req.context)

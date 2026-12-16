@@ -1,0 +1,47 @@
+# Backend image for the institute server. Build from the WILDFIRE_WEB folder:
+#   docker compose -f deploy/server/docker-compose.yml build backend
+# Imagery GeoTIFFs and the analysis cache are mounted as volumes, not copied into the image.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/app/.cache/huggingface
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG TORCH_VERSION=2.13.0
+RUN pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
+
+COPY deploy/server/requirements.server.txt ./requirements.txt
+RUN pip install -r requirements.txt
+
+# Chatbot embedding model, downloaded once at build time (set INSTALL_RAG_MODEL=0 to skip).
+ARG INSTALL_RAG_MODEL=1
+RUN if [ "$INSTALL_RAG_MODEL" = "1" ]; then \
+      python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"; \
+    fi
+
+COPY backend ./backend
+COPY wildfire_engine ./wildfire_engine
+COPY models ./models
+COPY data ./data
+# Boundary and fence files the backend reads from the frontend folder.
+COPY frontend/public/gis ./frontend/public/gis
+COPY frontend/public/forestReserves.geojson ./frontend/public/forestReserves.geojson
+COPY frontend/src/lib/regions.data.json ./frontend/src/lib/regions.data.json
+
+RUN addgroup --system --gid 1001 app && adduser --system --uid 1001 --ingroup app app \
+    && mkdir -p /app/data/cache /app/data/imagery && chown -R app:app /app
+USER app
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"
+
+# One process on purpose: background workers and caches live in it (see DEPLOYMENT_GUIDE.md).
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "15"]

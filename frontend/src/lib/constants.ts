@@ -1,4 +1,11 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === "production" ? "http://localhost:8000" : "http://127.0.0.1:8000");
+// NEXT_PUBLIC_API_URL is fixed at build time.
+//  - set to a URL (Vercel -> Render today): calls go there;
+//  - set but empty (institute server behind Nginx): calls go to the same address as the page ("/api/...");
+//  - not set: local development address.
+const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL;
+const API_URL = RAW_API_URL !== undefined
+  ? RAW_API_URL.trim().replace(/\/+$/, "")
+  : (process.env.NODE_ENV === "production" ? "http://localhost:8000" : "http://127.0.0.1:8000");
 
 export function api(path: string): string {
   return `${API_URL}${path}`;

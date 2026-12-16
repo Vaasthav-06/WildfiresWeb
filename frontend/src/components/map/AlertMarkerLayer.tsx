@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { useAlerts } from "@/hooks/useAlerts";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props {
   map: L.Map | null;
@@ -46,8 +47,8 @@ export default function AlertMarkerLayer({ map, visible }: Props) {
       const marker = L.marker([a.lat, a.lon], { icon, zIndexOffset: 1000 });
       marker.bindTooltip(
         `<div style="font-family:Inter,sans-serif;font-size:11px;line-height:1.5;color:#334155">
-          <b style="color:#DC2626">${a.zone_name}</b><br/>
-          FRP: ${a.frp.toFixed(1)} MW &middot; ${a.confidence.toUpperCase()}
+          <b style="color:#DC2626">${escapeHtml(a.zone_name)}</b><br/>
+          FRP: ${a.frp.toFixed(1)} MW &middot; ${escapeHtml(a.confidence.toUpperCase())}
         </div>`,
         { direction: "top", offset: [0, -8] }
       );

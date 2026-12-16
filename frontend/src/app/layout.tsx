@@ -5,7 +5,7 @@ import Navbar from "@/components/layout/Navbar";
 
 export const metadata: Metadata = {
   title: "Wildfires India",
-  description: "Real-time wildfire prediction and active fire monitoring for India",
+  description: "Model-estimated wildfire risk and NASA FIRMS satellite fire detections for India",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   
   output: "standalone",
 
@@ -14,6 +15,20 @@ const nextConfig = {
       "@tanstack/react-query",
       "framer-motion",
     ],
+  },
+
+  // Basic security headers (safe on Vercel and self-hosted). The institute server's Nginx adds HSTS and a CSP.
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
   },
 
   compiler: {

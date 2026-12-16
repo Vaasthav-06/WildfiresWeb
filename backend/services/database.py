@@ -1,16 +1,88 @@
-import os
 import logging
+import os
+import threading
+import time
+
 import psycopg2
-from psycopg2.pool import ThreadedConnectionPool
 from psycopg2.extras import RealDictCursor
+
+from backend import settings
 
 logger = logging.getLogger(__name__)
 
-_pool: ThreadedConnectionPool | None = None
+
+class PoolTimeout(Exception):
+    """Every connection stayed busy for DB_POOL_WAIT_SECONDS."""
+
+
+class _Pool:
+    """Thread-safe pool that waits for a free connection (instead of failing at once) and keeps up to
+    `maxconn` connections open between requests, so busy moments do not reopen TLS connections."""
+
+    # Idle connections older than this are closed instead of reused (hosted databases such as Neon drop
+    # idle connections after a few minutes).
+    MAX_IDLE_SECONDS = 120
+
+    def __init__(self, dsn: str, maxconn: int):
+        self._dsn = dsn
+        self._slots = threading.BoundedSemaphore(max(1, maxconn))
+        self._idle: list = []  # (connection, time it was returned)
+        self._lock = threading.Lock()
+
+    def _connect(self):
+        return psycopg2.connect(self._dsn, connect_timeout=settings.DB_CONNECT_TIMEOUT)
+
+    def getconn(self):
+        if not self._slots.acquire(timeout=settings.DB_POOL_WAIT_SECONDS):
+            raise PoolTimeout("all database connections are busy")
+        try:
+            conn, stale = None, []
+            now = time.monotonic()
+            with self._lock:
+                while self._idle and conn is None:
+                    c, since = self._idle.pop()
+                    if c.closed or now - since > self.MAX_IDLE_SECONDS:
+                        stale.append(c)
+                    else:
+                        conn = c
+            for c in stale:
+                self._close(c)
+            return conn or self._connect()
+        except Exception:
+            self._slots.release()
+            raise
+
+    @staticmethod
+    def _close(conn) -> None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    def putconn(self, conn, close: bool = False) -> None:
+        try:
+            if close or conn.closed:
+                self._close(conn)
+            else:
+                with self._lock:
+                    self._idle.append((conn, time.monotonic()))
+        finally:
+            self._slots.release()
+
+    def discard_idle(self) -> None:
+        """Close every idle connection (after one turned out dead, the others usually are too)."""
+        with self._lock:
+            idle, self._idle = self._idle, []
+        for c, _ in idle:
+            self._close(c)
+
+
+_pool: _Pool | None = None
 _available = False
+_pool_lock = threading.Lock()
 
 
-def get_pool() -> ThreadedConnectionPool | None:
+def get_pool() -> _Pool | None:
     global _pool, _available
     if _pool is not None:
         return _pool
@@ -20,15 +92,20 @@ def get_pool() -> ThreadedConnectionPool | None:
         logger.warning("DATABASE_URL not set — running without database")
         return None
 
-    try:
-        _pool = ThreadedConnectionPool(minconn=2, maxconn=10, dsn=url)
-        _available = True
-        init_schema()
-        logger.info("Connected to NeonDB Postgres")
-    except Exception as e:
-        logger.error(f"Database connection failed: {e}")
-        _available = False
-        _pool = None
+    with _pool_lock:
+        if _pool is not None:
+            return _pool
+        try:
+            pool = _Pool(url, settings.DB_POOL_MAX)
+            pool.putconn(pool.getconn())  # fail now if the database cannot be reached
+            _pool = pool
+            _available = True
+            init_schema()
+            logger.info("Connected to PostgreSQL")
+        except Exception as e:
+            logger.error(f"Database connection failed: {type(e).__name__}: {e}")
+            _available = False
+            _pool = None
 
     return _pool
 
@@ -38,7 +115,7 @@ def is_available() -> bool:
 
 
 def init_schema():
-    pool = get_pool()
+    pool = _pool
     if pool is None:
         return
 
@@ -168,41 +245,61 @@ def init_schema():
         pool.putconn(conn)
 
 
-def _fetch(pool, sql: str, params: tuple) -> list[dict]:
-    """Run a SELECT; if the server had dropped the pooled connection, retry on a new one."""
-    for attempt in (1, 2, 3):  # the pool keeps up to 2 idle connections, both may be dead
+_RETRYABLE = (psycopg2.OperationalError, psycopg2.InterfaceError)
+
+
+def _with_timeout(sql: str) -> str:
+    # SET LOCAL lasts only for this transaction, so it also works through PgBouncer (Neon "-pooler").
+    return f"SET LOCAL statement_timeout = {int(settings.DB_STATEMENT_TIMEOUT_MS)}; {sql}"
+
+
+def _run(pool, sql: str, params, fetch: str):
+    """Run one statement in its own transaction. fetch: 'all', 'one' or 'count'.
+    If the server had dropped a pooled connection, retry on a fresh one."""
+    for attempt in (1, 2, 3):
         conn = pool.getconn()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(sql, params)
-                rows = [dict(r) for r in cur.fetchall()]
+                cur.execute(_with_timeout(sql), params)
+                if fetch == "all":
+                    out = [dict(r) for r in cur.fetchall()]
+                elif fetch == "one":
+                    row = cur.fetchone()
+                    out = dict(row) if row else None
+                else:
+                    out = cur.rowcount
             conn.commit()
             pool.putconn(conn)
-            return rows
-        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            return out
+        except _RETRYABLE:
             pool.putconn(conn, close=True)
+            pool.discard_idle()
             if attempt == 3:
                 raise
         except Exception:
-            conn.rollback()
-            pool.putconn(conn)
+            try:
+                conn.rollback()
+                pool.putconn(conn)
+            except Exception:
+                pool.putconn(conn, close=True)
             raise
 
 
 def query(sql: str, params: tuple = None) -> list[dict]:
-    """Run a SELECT query and return results as list of dicts."""
+    """Run a SELECT and return rows as dicts; [] when the database is missing or the query fails.
+    Prefer query_strict in request handlers, so an outage shows as 503 instead of empty data."""
     pool = get_pool()
     if pool is None:
         return []
     try:
-        return _fetch(pool, sql, params)
+        return _run(pool, sql, params, "all")
     except Exception as e:
         logger.error(f"Query failed: {e}")
         return []
 
 
 class DatabaseUnavailable(Exception):
-    """Raised by query_strict when the database is missing or a query fails."""
+    """Raised by the *_strict helpers when the database is missing or a statement fails."""
 
 
 def query_strict(sql: str, params: tuple = None) -> list[dict]:
@@ -211,46 +308,54 @@ def query_strict(sql: str, params: tuple = None) -> list[dict]:
     if pool is None:
         raise DatabaseUnavailable("Database not configured or unreachable")
     try:
-        return _fetch(pool, sql, params)
+        return _run(pool, sql, params, "all")
     except Exception as e:
         logger.error(f"Query failed: {e}")
         raise DatabaseUnavailable(str(e)) from e
 
 
 def execute(sql: str, params: tuple = None) -> int:
-    """Run INSERT/UPDATE/DELETE and return affected row count."""
+    """Run INSERT/UPDATE/DELETE and return the affected row count (0 on failure)."""
     pool = get_pool()
     if pool is None:
         return 0
-    conn = pool.getconn()
     try:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            conn.commit()
-            return cur.rowcount
+        return _run(pool, sql, params, "count")
     except Exception as e:
-        conn.rollback()
         logger.error(f"Execute failed: {e}")
         return 0
-    finally:
-        pool.putconn(conn)
+
+
+def execute_strict(sql: str, params: tuple = None) -> int:
+    """Like execute(), but raises DatabaseUnavailable on failure."""
+    pool = get_pool()
+    if pool is None:
+        raise DatabaseUnavailable("Database not configured or unreachable")
+    try:
+        return _run(pool, sql, params, "count")
+    except Exception as e:
+        logger.error(f"Execute failed: {e}")
+        raise DatabaseUnavailable(str(e)) from e
 
 
 def execute_returning(sql: str, params: tuple = None) -> dict | None:
-    """Run INSERT with RETURNING and return the new row."""
+    """Run INSERT ... RETURNING and return the new row (None on failure)."""
     pool = get_pool()
     if pool is None:
         return None
-    conn = pool.getconn()
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(sql, params)
-            conn.commit()
-            row = cur.fetchone()
-            return dict(row) if row else None
+        return _run(pool, sql, params, "one")
     except Exception as e:
-        conn.rollback()
         logger.error(f"Execute returning failed: {e}")
         return None
-    finally:
-        pool.putconn(conn)
+
+
+def ping() -> bool:
+    """True when a trivial query succeeds (used by /ready)."""
+    pool = get_pool()
+    if pool is None:
+        return False
+    try:
+        return _run(pool, "SELECT 1 AS ok", None, "all")[0]["ok"] == 1
+    except Exception:
+        return False

@@ -15,6 +15,7 @@ import { ZONE_STYLE } from "@/lib/gisLayers";
 import { useAlerts, useAlertSummary, type Alert } from "@/hooks/useAlerts";
 import { useRegionAnalysis } from "@/hooks/useRegionAnalysis";
 import RiskCard from "@/components/region-analysis/RiskCard";
+import { riskBand } from "@/lib/risk";
 import WeatherPanel from "@/components/region-analysis/WeatherPanel";
 import FeatureImportance from "@/components/region-analysis/FeatureImportance";
 import PredictionExplanation from "@/components/region-analysis/PredictionExplanation";
@@ -440,8 +441,8 @@ export default function ForestOpsPage() {
               className="absolute top-4 right-16 z-[500] rounded-xl bg-slate-900/90 backdrop-blur-md px-4 py-2 shadow-xl ring-1 ring-white/10 flex items-center gap-3">
               <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Risk Assessment</span>
               <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white"
-                style={{ background: analysis.risk.label === "Extreme" ? "#7C3AED" : analysis.risk.label === "Very High" ? "#DC2626" : analysis.risk.label === "High" ? "#EA580C" : analysis.risk.label === "Moderate" ? "#D97706" : "#16A34A" }}>
-                {analysis.risk.label}
+                style={{ background: riskBand(analysis.risk.probability).color }}>
+                {riskBand(analysis.risk.probability).label}
               </span>
               <span className="text-[12px] font-mono tabular-nums text-slate-300">{analysis.risk.probability.toFixed(1)}%</span>
             </motion.div>

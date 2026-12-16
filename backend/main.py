@@ -13,73 +13,121 @@ for p in [_project_root, _parent]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import json
 import logging
+import threading
+import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+
+from backend import settings
+
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        out = {"time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+               "level": record.levelname, "logger": record.name, "message": record.getMessage()}
+        if record.exc_info:
+            out["exception"] = self.formatException(record.exc_info)
+        return json.dumps(out, ensure_ascii=False)
+
 
 logging.basicConfig(level=logging.INFO)
+if settings.LOG_FORMAT == "json":
+    for _h in logging.getLogger().handlers:
+        _h.setFormatter(_JsonFormatter())
 logger = logging.getLogger(__name__)
+
+_STARTED_AT = time.time()
+
+
+def _start_thread(name: str, target) -> None:
+    def run():
+        try:
+            target()
+        except Exception as e:  # failures are fine here: every feature has its own "unavailable" state
+            logger.info(f"{name} skipped: {e}")
+    threading.Thread(target=run, name=name, daemon=True).start()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from backend.routers.heatmap import start_heatmap_worker
-    from backend.services.firms import start_firms_worker
     from backend.services.database import get_pool
 
     get_pool()
 
-    def _warm():  # load model/land polygon off the request path; failures are fine (fallbacks exist)
-        try:
-            from wildfire_engine.inference.predictor import predictor, _is_on_land
-            _is_on_land(20.0, 78.0)
-            predictor._ensure_loaded()
-        except Exception as e:
-            logger.info(f"Model warm-up skipped: {e}")
+    def _warm():  # load model/land polygon off the request path
+        from wildfire_engine.inference.predictor import predictor, _is_on_land
+        _is_on_land(20.0, 78.0)
+        predictor._ensure_loaded()
 
-    import threading
-    threading.Thread(target=_warm, daemon=True).start()
+    _start_thread("Model warm-up", _warm)
 
-    def _warm_encroachment():  # first-time analysis of each reserve, so the page opens fast
-        try:
+    if settings.RAG_ENABLED:
+        from backend.rag.retriever import preload
+        _start_thread("Chatbot preload", preload)
+
+    if settings.RUN_BACKGROUND_WORKERS:
+        from backend.routers.heatmap import start_heatmap_worker
+        from backend.services.firms import start_firms_worker
+
+        def _warm_encroachment():  # first-time analysis of each reserve, so the page opens fast
             from backend.services.encroachment import warm_cache
             warm_cache()
-        except Exception as e:
-            logger.info(f"Encroachment warm-up skipped: {e}")
 
-    threading.Thread(target=_warm_encroachment, daemon=True).start()
+        _start_thread("Encroachment warm-up", _warm_encroachment)
+        start_heatmap_worker()
+        if os.environ.get("FIRMS_API_KEY"):
+            start_firms_worker()
+            from backend.services.geo_fence import start_geo_fence_worker
+            start_geo_fence_worker()
 
-    start_heatmap_worker()
-    if os.environ.get("FIRMS_API_KEY"):
-        start_firms_worker()
-        from backend.services.geo_fence import start_geo_fence_worker
-        start_geo_fence_worker()
-
-        def _warm_geofence():  # fences + first NASA FIRMS download, so the GIS page opens fast
-            try:
+            def _warm_geofence():  # fences + first NASA FIRMS download, so the GIS page opens fast
                 from backend.services.geofence_live import live_fires
                 live_fires(2)
-            except Exception as e:
-                logger.info(f"Geo-fence warm-up skipped: {e}")
 
-        threading.Thread(target=_warm_geofence, daemon=True).start()
+            _start_thread("Geo-fence warm-up", _warm_geofence)
+    else:
+        logger.info("Background workers are off (RUN_BACKGROUND_WORKERS=0)")
 
     yield
 
 
-app = FastAPI(title="Wildfires India API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="Wildfires India API", version="1.0.0", lifespan=lifespan,
+    docs_url="/docs" if settings.ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if settings.ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if settings.ENABLE_API_DOCS else None,
+)
 
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in ALLOWED_ORIGINS],
+    allow_origins=[o.strip() for o in ALLOWED_ORIGINS if o.strip()],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "If-None-Match"],
+    expose_headers=["Retry-After", "ETag"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if settings.IS_PRODUCTION:
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
 
 from backend.routers.heatmap import router as heatmap_router
 from backend.routers.predict import router as predict_router
@@ -120,4 +168,45 @@ app.include_router(chat_router)
 
 @app.get("/health")
 def health():
+    """Liveness: the process is up. Use /ready for the state of its parts."""
     return {"status": "ok", "service": "wildfires-india-api"}
+
+
+def _age_seconds(iso: str) -> int | None:
+    try:
+        return int(time.time() - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
+    except (ValueError, AttributeError):
+        return None
+
+
+@app.get("/ready")
+def ready():
+    """Readiness: database, model, heatmap, FIRMS and chatbot state (no secrets). 503 when a configured
+    database cannot be reached; the other parts each have their own "unavailable" message on the site."""
+    from backend.routers.heatmap import current_points
+    from backend.services import database, geofence_live
+    from backend.services.satellite_provider import budget
+    from wildfire_engine.inference.predictor import predictor
+
+    db_configured = bool(os.environ.get("DATABASE_URL"))
+    db_ok = database.ping() if db_configured else None
+    points, generated_at, missing = current_points()
+    firms = geofence_live._cache.get("data")
+    checks = {
+        "database": {"configured": db_configured, "ok": db_ok},
+        "model": {"loaded": predictor._bundle is not None or predictor._legacy_model is not None},
+        "heatmap": {"points": len(points), "generated_at": generated_at or None,
+                    "age_seconds": _age_seconds(generated_at) if generated_at else None,
+                    "missing_points": missing},
+        "firms": {"configured": bool(os.environ.get("FIRMS_API_KEY")),
+                  "fetched_at": firms["fetched_at"] if firms else None,
+                  "age_seconds": _age_seconds(firms["fetched_at"]) if firms else None},
+        "satellite": budget.status(),
+        "chatbot": {"enabled": settings.RAG_ENABLED},
+        "uptime_seconds": int(time.time() - _STARTED_AT),
+    }
+    if settings.RAG_ENABLED:
+        from backend.rag.retriever import is_ready
+        checks["chatbot"]["ready"] = is_ready()
+    ok = db_ok is not False
+    return JSONResponse({"status": "ready" if ok else "degraded", "checks": checks}, status_code=200 if ok else 503)

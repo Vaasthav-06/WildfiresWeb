@@ -29,18 +29,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const storeTokens = useCallback((access: string, refresh?: string) => {
+    localStorage.setItem("wf_token", access);
+    if (refresh) localStorage.setItem("wf_refresh", refresh);
+    setToken(access);
+  }, []);
+
+  const clearTokens = useCallback(() => {
+    localStorage.removeItem("wf_token");
+    localStorage.removeItem("wf_refresh");
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  /** Swap the saved refresh token for new tokens; returns the new access token or null. */
+  const refreshTokens = useCallback(async (): Promise<string | null> => {
+    const refresh = localStorage.getItem("wf_refresh");
+    if (!refresh) return null;
+    try {
+      const r = await fetch(api("/api/v1/auth/refresh"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refresh }),
+      });
+      if (!r.ok) return null;
+      const data = await r.json();
+      storeTokens(data.access_token, data.refresh_token);
+      setUser(data.user);
+      return data.access_token as string;
+    } catch {
+      return null;
+    }
+  }, [storeTokens]);
+
   useEffect(() => {
     const saved = localStorage.getItem("wf_token");
-    if (saved) {
-      setToken(saved);
-      fetch(api("/api/v1/auth/me"), { headers: { Authorization: `Bearer ${saved}` } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((u) => { if (u) setUser(u); else localStorage.removeItem("wf_token"); })
-        .finally(() => setIsLoading(false));
-    } else {
+    if (!saved) {
       setIsLoading(false);
+      return;
     }
-  }, []);
+    setToken(saved);
+    (async () => {
+      try {
+        const r = await fetch(api("/api/v1/auth/me"), { headers: { Authorization: `Bearer ${saved}` } });
+        if (r.ok) setUser(await r.json());
+        else if (r.status === 401 && (await refreshTokens())) { /* user set by refreshTokens */ }
+        else if (r.status === 401) clearTokens();
+      } catch {
+        /* server unreachable: keep the saved tokens, try again on the next visit */
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, [refreshTokens, clearTokens]);
+
+  // Access tokens last 15 minutes: renew every 12 minutes while signed in.
+  useEffect(() => {
+    if (!user) return;
+    const id = setInterval(() => { refreshTokens().then((t) => { if (!t) clearTokens(); }); }, 12 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [user, refreshTokens, clearTokens]);
 
   const login = useCallback(async (email: string, password: string) => {
     const r = await fetch(api("/api/v1/auth/login"), {
@@ -49,20 +97,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
     if (!r.ok) {
-      const e = await r.json();
-      throw new Error(e.detail || "Login failed");
+      const e = await r.json().catch(() => ({}));
+      throw new Error(typeof e.detail === "string" ? e.detail : "Login failed");
     }
     const data = await r.json();
-    localStorage.setItem("wf_token", data.access_token);
-    setToken(data.access_token);
+    storeTokens(data.access_token, data.refresh_token);
     setUser(data.user);
-  }, []);
+  }, [storeTokens]);
 
   const logout = useCallback(() => {
-    localStorage.removeItem("wf_token");
-    setToken(null);
-    setUser(null);
-  }, []);
+    clearTokens();
+  }, [clearTokens]);
 
   const hasRole = useCallback((role: string) => user?.role === role, [user]);
 

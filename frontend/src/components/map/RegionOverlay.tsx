@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { useQueryFetch } from "@/hooks/useQueryFetch";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props { map: L.Map | null; reserveId: string | null }
 
@@ -23,7 +24,7 @@ export default function RegionOverlay({ map, reserveId }: Props) {
           dashArray: f?.properties?.type === "boundary" ? undefined : "6 6",
         }),
         onEachFeature: (f, l) => l.bindTooltip(
-          `${f.properties.name}${f.properties.type === "boundary" ? "" : " (approximate area)"}`, { sticky: true }),
+          `${escapeHtml(f.properties.name)}${f.properties.type === "boundary" ? "" : " (approximate area)"}`, { sticky: true }),
       });
       layer.addTo(map);
       layerRef.current = layer;

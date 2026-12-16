@@ -2,22 +2,29 @@
 
 import { m as motion } from "framer-motion";
 import { Shield } from "lucide-react";
+import { riskBand } from "@/lib/risk";
 
-const RISK_CONFIG = {
-  Low: { color: "#16A34A", bg: "bg-emerald-50", text: "text-emerald-700", ring: "ring-emerald-200" },
-  Moderate: { color: "#F59E0B", bg: "bg-amber-50", text: "text-amber-700", ring: "ring-amber-200" },
-  High: { color: "#F97316", bg: "bg-orange-50", text: "text-orange-700", ring: "ring-orange-200" },
-  "Very High": { color: "#DC2626", bg: "bg-red-50", text: "text-red-700", ring: "ring-red-200" },
-  Extreme: { color: "#7C3AED", bg: "bg-purple-50", text: "text-purple-700", ring: "ring-purple-200" },
-} as const;
+// Card tint per band; the badge and bar use the band colour of the map legend (lib/risk.ts).
+const TINT: Record<string, { bg: string; text: string; ring: string }> = {
+  very_low: { bg: "bg-emerald-50", text: "text-emerald-700", ring: "ring-emerald-200" },
+  low: { bg: "bg-emerald-50", text: "text-emerald-700", ring: "ring-emerald-200" },
+  moderate: { bg: "bg-amber-50", text: "text-amber-700", ring: "ring-amber-200" },
+  elevated: { bg: "bg-amber-50", text: "text-amber-700", ring: "ring-amber-200" },
+  high: { bg: "bg-orange-50", text: "text-orange-700", ring: "ring-orange-200" },
+  very_high: { bg: "bg-red-50", text: "text-red-700", ring: "ring-red-200" },
+  severe: { bg: "bg-red-50", text: "text-red-700", ring: "ring-red-200" },
+  extreme: { bg: "bg-purple-50", text: "text-purple-700", ring: "ring-purple-200" },
+};
 
 interface Props {
   label: string;
   probability: number;
 }
 
-export default function RiskCard({ label, probability }: Props) {
-  const cfg = RISK_CONFIG[label as keyof typeof RISK_CONFIG] || RISK_CONFIG.Low;
+export default function RiskCard({ probability }: Props) {
+  const band = riskBand(probability);  // same 8 bands as the map, whatever label the server sent
+  const cfg = { ...TINT[band.key], color: band.color };
+  const label = band.label;
 
   return (
     <motion.div

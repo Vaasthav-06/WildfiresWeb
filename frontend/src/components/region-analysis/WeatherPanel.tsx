@@ -35,12 +35,17 @@ export default function WeatherPanel({ weather }: { weather: Weather }) {
             <c.icon className={`h-3.5 w-3.5 ${c.color} mb-1`} />
             <p className="text-[10px] font-medium text-slate-500">{c.label}</p>
             <p className="text-[15px] font-bold tabular-nums text-slate-800">
-              {(weather[c.key as keyof Weather] ?? 0).toFixed(1)}
+              {typeof weather[c.key as keyof Weather] === "number" ? weather[c.key as keyof Weather].toFixed(1) : "–"}
               <span className="text-[10px] font-normal text-slate-400 ml-0.5">{c.unit}</span>
             </p>
           </motion.div>
         ))}
       </div>
+      <p className="text-[10px] text-slate-400">
+        Live readings:{" "}
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline">Open-Meteo</a>{" "}
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="underline">CC BY 4.0</a>); VPD and SVP calculated from them.
+      </p>
     </div>
   );
 }

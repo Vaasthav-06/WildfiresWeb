@@ -1,0 +1,92 @@
+# Institute server stack. Run from the WILDFIRE_WEB folder:
+#   docker compose -f deploy/server/docker-compose.yml --env-file deploy/server/.env.server up -d --build
+# Local PostgreSQL + PostGIS (instead of Neon) is switched on with:  --profile postgis
+# Step-by-step instructions: DEPLOYMENT_GUIDE.md
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on: [frontend, backend]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.server}
+    volumes:
+      - ./nginx/wildfire.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - certbot-conf:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    logging: *logging
+
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - certbot-conf:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    # Renews certificates close to expiry; Nginx is reloaded by the host cron job in DEPLOYMENT_GUIDE.md.
+    entrypoint: /bin/sh -c "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: ../deploy/server/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    image: wildfire-frontend:${IMAGE_TAG:-latest}
+    expose: ["3000"]
+    restart: unless-stopped
+    mem_limit: ${FRONTEND_MEM_LIMIT:-512m}
+    cpus: ${FRONTEND_CPUS:-1.0}
+    logging: *logging
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: deploy/server/Dockerfile.backend
+    image: wildfire-backend:${IMAGE_TAG:-latest}
+    env_file: .env.server
+    expose: ["8000"]
+    volumes:
+      - ${IMAGERY_DIR:-../../data/imagery}:/app/data/imagery:ro
+      - backend-cache:/app/data/cache
+    restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
+    cpus: ${BACKEND_CPUS:-2.0}
+    logging: *logging
+
+  db:
+    profiles: ["postgis"]
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wildfire}
+      POSTGRES_USER: ${POSTGRES_USER:-wildfire_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.server}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    expose: ["5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: ${DB_MEM_LIMIT:-1g}
+    logging: *logging
+
+volumes:
+  backend-cache:
+  pgdata:
+  certbot-conf:
+  certbot-www:

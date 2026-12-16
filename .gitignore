@@ -27,3 +27,7 @@ data/imagery/**/*.tiff
 # runtime cache and local backups
 data/cache/
 data/backup_*/
+
+# institute server secrets and local backups
+deploy/server/.env.server
+backups/

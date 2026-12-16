@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useImageBounds } from "@/hooks/useEncroachment";
 import type { Overlay, Patch, Region } from "@/lib/encroachment";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 interface Props {
   region: Region | null;
@@ -164,7 +165,7 @@ export default function ChangeMap(props: Props) {
       onEachFeature: (f, l) => {
         const p = (f as unknown as Patch).properties;
         byId.current.set(p.id, l as L.Path);
-        l.bindTooltip(`<b>${p.label}</b><br/>${p.area_ha.toFixed(2)} ha${p.confidence ? ` · ${p.confidence} confidence` : ""}`, { sticky: true, direction: "top" });
+        l.bindTooltip(`<b>${escapeHtml(p.label)}</b><br/>${p.area_ha.toFixed(2)} ha${p.confidence ? ` · ${escapeHtml(p.confidence)} confidence` : ""}`, { sticky: true, direction: "top" });
         l.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stop(e); cb.current.onPatchClick(p.id); });
       },
     }).addTo(map);
