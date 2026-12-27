@@ -43,6 +43,15 @@ class SettingsTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("JWT_SECRET", r.stderr)
 
+    def test_comment_is_never_used_as_the_secret(self):
+        r = _run_python("import backend.settings", APP_ENV="production", JWT_SECRET="# required: 64 random characters, see the guide")
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_server_settings_file_has_no_comment_after_a_value(self):
+        # Docker Compose reads "KEY=   # text" as KEY="# text"; that once broke every API address.
+        lines = (ROOT / "deploy/server/.env.server.example").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([l for l in lines if "=" in l and not l.startswith("#") and "#" in l], [])
+
     def test_missing_secret_outside_production_is_random(self):
         r = _run_python("from backend import settings; print(len(settings.JWT_SECRET), settings.JWT_SECRET)",
                         APP_ENV="", JWT_SECRET="")
@@ -102,6 +111,25 @@ class AuthTests(unittest.TestCase):
             UserUpdate(role="superuser")
         with self.assertRaises(ValidationError):
             UserUpdate(password_hash="x")
+
+
+class ZoneShapeTests(unittest.TestCase):
+    def test_zone_geojson_checked(self):
+        from pydantic import ValidationError
+        from backend.schemas.auth_schemas import ZoneCreate
+        square = {"type": "Polygon", "coordinates": [[[78, 20], [79, 20], [79, 21], [78, 21], [78, 20]]]}
+        self.assertEqual(ZoneCreate(name="a", type="reserve", geojson=square).geojson, square)
+        self.assertIsNone(ZoneCreate(name="a", type="reserve").geojson)
+        bad = [
+            {"type": "Point", "coordinates": [78, 20]},                                      # not an area
+            {"type": "Polygon", "coordinates": [[[8000000, 2000000], [8100000, 2000000],
+                                                 [8100000, 2100000], [8000000, 2000000]]]},  # metres, not degrees
+            {"type": "Polygon", "coordinates": [[[78, 20], [79, 21], [79, 20], [78, 21], [78, 20]]]},  # self-crossing
+            {"type": "Polygon", "coordinates": "x"},                                         # unreadable
+        ]
+        for g in bad:
+            with self.assertRaises(ValidationError, msg=str(g)[:60]):
+                ZoneCreate(name="a", type="reserve", geojson=g)
 
 
 class InputAndLimitTests(unittest.TestCase):
@@ -224,6 +252,40 @@ class PoolTests(unittest.TestCase):
                 pool.getconn()
         pool.putconn(held)
         self.assertIsNotNone(pool.getconn())
+
+
+class OutsideServiceFailureTests(unittest.TestCase):
+    """What visitors get when NASA FIRMS or Open-Meteo cannot be used (never made-up values)."""
+
+    def setUp(self):
+        rate_limit.reset()
+
+    def test_firms_key_missing(self):
+        r = client.get("/api/v1/firms")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"detections": [], "updated": "", "count": 0, "available": False})
+        r = client.get("/api/v1/geofence/fires?days=2")
+        self.assertEqual(r.status_code, 503)
+        self.assertIn("FIRMS_API_KEY", r.json()["detail"])
+        self.assertEqual(client.get("/ready").json()["checks"]["firms"]["configured"], False)
+
+    def test_weather_blocked(self):
+        import time
+        from wildfire_engine.weather.client import weather_client
+        from backend.routers.predict import _prediction_cache
+        from backend.routers.region_analysis import _region_cache
+        _prediction_cache._data.clear()
+        _region_cache._data.clear()
+        with mock.patch.object(weather_client, "_blocked_until", time.monotonic() + 600):
+            r = client.get("/api/v1/predict?lat=23.0&lon=80.0")
+            self.assertEqual(r.status_code, 503)
+            self.assertIn("Live weather is unavailable", r.json()["detail"])
+            self.assertEqual(client.get("/api/v1/region-analysis/kukrail").status_code, 503)
+            # The browser's own readings (fallback in lib/liveWeather.ts) still give a real prediction.
+            r = client.get("/api/v1/predict?lat=23.0&lon=80.0&temperature=31&humidity=40&wind=3")
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertIn("wildfire_risk", r.json())
+        self.assertIsNone(_prediction_cache.get((23.0, 80.0)))  # visitor readings are never cached
 
 
 class SatelliteBudgetTests(unittest.TestCase):

@@ -89,7 +89,7 @@ export default function GISPortalPage() {
       </div>
 
       {/* Layer toggle panel */}
-      <div className="absolute top-20 right-4 z-10 rounded-2xl bg-white/95 backdrop-blur-xl px-4 py-3 shadow-xl shadow-slate-200/50 ring-1 ring-slate-200/70 w-52">
+      <div className="absolute top-32 md:top-20 right-4 z-10 rounded-2xl bg-white/95 backdrop-blur-xl px-4 py-3 shadow-xl shadow-slate-200/50 ring-1 ring-slate-200/70 w-52">
         <div className="flex items-center gap-2 mb-3">
           <Layers className="h-4 w-4 text-blue-600" />
           <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Layer Manager</p>

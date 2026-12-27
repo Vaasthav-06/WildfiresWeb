@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy, ExternalLink, X } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import { CONF_LABEL, fmtCoord, fmtIST, googleMapsUrl, timeAgo, type Selection } from "@/lib/geofence";
 
 const OSM_LABEL = { village: "Village", office: "Police / public office", place: "Named place", road: "Road", water: "River / lake" };
@@ -54,7 +55,7 @@ function describe(s: Selection): { tag: string; tone: string; title: string; lat
         rows: [
           ["Area", `${s.z.area_km2.toLocaleString("en-IN")} km²`],
           ["Border length", `${s.z.perimeter_km.toLocaleString("en-IN")} km`],
-          ["Boundary", s.z.official ? "Official (OpenStreetMap)" : "Approximate study area"],
+          ["Boundary", s.z.official ? "OpenStreetMap outline" : "Approximate study area"],
         ],
         source: s.z.source,
       };
@@ -70,6 +71,7 @@ function describe(s: Selection): { tag: string; tone: string; title: string; lat
 }
 
 export default function FeatureCard({ selection, onClose }: { selection: Selection; onClose: () => void }) {
+  const { tx } = useLang();
   const [copied, setCopied] = useState(false);
   const d = describe(selection);
   const coords = `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`;
@@ -93,14 +95,14 @@ export default function FeatureCard({ selection, onClose }: { selection: Selecti
           rel="noopener noreferrer"
           className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 py-1.5 text-[12px] font-semibold text-white hover:bg-slate-700"
         >
-          Open in Google Maps <ExternalLink className="h-3.5 w-3.5" />
+          {tx("Open in Google Maps")} <ExternalLink className="h-3.5 w-3.5" />
         </a>
         <button
           onClick={() => navigator.clipboard?.writeText(coords).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
           className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "Copied" : "Copy"}
+          {tx(copied ? "Copied" : "Copy")}
         </button>
       </div>
       {d.source && <p className="mt-2 text-[10px] text-slate-400">Source: {d.source}</p>}

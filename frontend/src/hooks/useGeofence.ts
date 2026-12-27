@@ -52,7 +52,7 @@ export function usePastFires(region: string, enabled: boolean) {
 export function useOsmLayers(region: string) {
   return useQuery({
     queryKey: ["geofence", "osm", region],
-    queryFn: () => fetchJson<GeoJSON.FeatureCollection>(`/gis/${region}_layers.geojson`),
+    queryFn: ({ signal }) => fetchJson<GeoJSON.FeatureCollection>(`/gis/${region}_layers.geojson`, { signal }),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });

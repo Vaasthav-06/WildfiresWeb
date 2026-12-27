@@ -11,7 +11,7 @@ x-logging: &logging
 
 services:
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.28-alpine
     depends_on: [frontend, backend]
     ports:
       - "80:80"
@@ -55,6 +55,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/server/Dockerfile.backend
+      args:
+        INSTALL_RAG: ${INSTALL_RAG:-0}   # 1 = add the chatbot packages (about 1.5 GB more)
     image: wildfire-backend:${IMAGE_TAG:-latest}
     env_file: .env.server
     expose: ["8000"]
@@ -62,6 +64,7 @@ services:
       - ${IMAGERY_DIR:-../../data/imagery}:/app/data/imagery:ro
       - backend-cache:/app/data/cache
     restart: unless-stopped
+    stop_grace_period: 40s   # lets a running satellite measurement finish
     mem_limit: ${BACKEND_MEM_LIMIT:-2g}
     cpus: ${BACKEND_CPUS:-2.0}
     logging: *logging
@@ -72,7 +75,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-wildfire}
       POSTGRES_USER: ${POSTGRES_USER:-wildfire_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.server}
+      # Not marked as required here: Compose checks that even when this profile is off. PostgreSQL itself
+      # refuses to start without a password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql
     expose: ["5432"]

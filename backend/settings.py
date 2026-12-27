@@ -34,6 +34,10 @@ ENABLE_API_DOCS = _flag("ENABLE_API_DOCS", not IS_PRODUCTION)
 # Background workers (heatmap, FIRMS, geo-fence alerts, encroachment warm-up). Keep one backend process.
 RUN_BACKGROUND_WORKERS = _flag("RUN_BACKGROUND_WORKERS", True)
 
+# Analyse the satellite images of every reserve at start-up (only does something where data/imagery exists).
+# The Land Cover Change page uses ready-made files, so the server can turn this off to save memory and CPU.
+ENCROACHMENT_WARMUP = _flag("ENCROACHMENT_WARMUP", True)
+
 # Chatbot retrieval model (sentence-transformers + FAISS). Off by default: it needs several hundred MB of RAM.
 RAG_ENABLED = _flag("RAG_ENABLED", False)
 
@@ -61,13 +65,17 @@ SAT_MAX_CONCURRENT_SCANS = _int("SAT_MAX_CONCURRENT_SCANS", 2)
 DB_POOL_MAX = _int("DB_POOL_MAX", 10)
 DB_POOL_WAIT_SECONDS = _int("DB_POOL_WAIT_SECONDS", 15)
 DB_CONNECT_TIMEOUT = _int("DB_CONNECT_TIMEOUT", 10)
+DB_RETRY_SECONDS = _int("DB_RETRY_SECONDS", 10)              # after a failed connection, wait this long before the next try
 DB_STATEMENT_TIMEOUT_MS = _int("DB_STATEMENT_TIMEOUT_MS", 30000)
 
 LOG_FORMAT = os.environ.get("LOG_FORMAT", "plain").strip().lower()
+SLOW_REQUEST_MS = _int("SLOW_REQUEST_MS", 5000)  # slower requests are written to the log
 
 
 def _jwt_secret() -> str:
     value = os.environ.get("JWT_SECRET", "").strip()
+    if value.startswith("#"):  # a comment from a settings file, read as the value: publicly known, so not a secret
+        value = ""
     if len(value) >= 32:
         return value
     if IS_PRODUCTION:

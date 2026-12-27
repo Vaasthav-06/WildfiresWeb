@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { AlertTriangle, ArrowLeft, Info, Layers } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import Sidebar from "@/components/gis/Sidebar";
 import InsightPanel from "@/components/gis/InsightPanel";
 import FeatureCard from "@/components/gis/FeatureCard";
@@ -19,12 +20,13 @@ const GisMap = dynamic(() => import("@/components/gis/GisMap"), {
 
 /** Phones/tablets: panels open over the map, so they need a way back. */
 function CloseBar({ onClose, className }: { onClose: () => void; className: string }) {
+  const { tx } = useLang();
   return (
     <button
       onClick={onClose}
       className={`flex w-full shrink-0 items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[12.5px] font-semibold text-slate-700 ${className}`}
     >
-      <ArrowLeft className="h-4 w-4" /> Back to map
+      <ArrowLeft className="h-4 w-4" /> {tx("Back to map")}
     </button>
   );
 }
@@ -33,6 +35,7 @@ const NO_FIRES: Detection[] = [];
 const NO_PAST: PastFire[] = [];
 
 export default function GisPortalPage() {
+  const { tx } = useLang();
   const fencesQ = useFences();
   const regions = useMemo(() => fencesQ.data?.regions ?? [], [fencesQ.data]);
   const [regionId, setRegionId] = useState("corbett");
@@ -103,9 +106,9 @@ export default function GisPortalPage() {
       <div className="flex h-[calc(100dvh-65px)] items-center justify-center bg-slate-50 p-6">
         <div className="max-w-sm rounded-xl bg-white p-5 text-center shadow ring-1 ring-slate-200">
           <AlertTriangle className="mx-auto h-6 w-6 text-red-500" />
-          <p className="mt-2 text-[14px] font-semibold text-slate-900">Cannot load the geo-fences</p>
-          <p className="mt-1 text-[12.5px] text-slate-500">{(fencesQ.error as Error).message}</p>
-          <button onClick={() => fencesQ.refetch()} className="mt-3 rounded-lg bg-slate-900 px-4 py-1.5 text-[12.5px] font-semibold text-white">Try again</button>
+          <p className="mt-2 text-[14px] font-semibold text-slate-900">{tx("Cannot load the geo-fences")}</p>
+          <p className="mt-1 text-[12.5px] text-slate-500">{tx((fencesQ.error as Error).message)}</p>
+          <button onClick={() => fencesQ.refetch()} className="mt-3 rounded-lg bg-slate-900 px-4 py-1.5 text-[12.5px] font-semibold text-white">{tx("Try again")}</button>
         </div>
       </div>
     );
@@ -158,7 +161,7 @@ export default function GisPortalPage() {
             onClick={() => setPanel(panel === "left" ? "none" : "left")}
             className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 shadow ring-1 ring-slate-200"
           >
-            <Layers className="h-4 w-4" /> Areas &amp; layers
+            <Layers className="h-4 w-4" /> {tx("Areas & layers")}
           </button>
         </div>
         <div className="absolute right-3 top-3 z-[700] xl:hidden">
@@ -166,13 +169,13 @@ export default function GisPortalPage() {
             onClick={() => setPanel(panel === "right" ? "none" : "right")}
             className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 shadow ring-1 ring-slate-200"
           >
-            <Info className="h-4 w-4" /> Fires &amp; details
+            <Info className="h-4 w-4" /> {tx("Fires & details")}
           </button>
         </div>
 
         {layers.past && pastQ.isFetching && (
           <div className="absolute left-1/2 top-3 z-[700] -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1 text-[11.5px] font-medium text-white">
-            Loading past fires…
+            {tx("Loading past fires…")}
           </div>
         )}
         {layers.past && year !== null && !pastQ.isFetching && (

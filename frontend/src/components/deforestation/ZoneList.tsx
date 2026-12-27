@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw, Trees } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import { TREND_STYLE, fmtArea, fmtSigned, type Trend, type Zone } from "@/lib/deforestation";
 
 interface Props {
@@ -17,6 +18,7 @@ const LEGEND: Trend[] = ["declining", "stable", "improving"];
 
 /** Left card: the monitored reserves (biggest decline first) and the colour legend. */
 export default function ZoneList({ zones, status, error, selectedId, onSelect, onRetry }: Props) {
+  const { tx } = useLang();
   // Folded by default on phones so the map stays visible.
   // null = not toggled yet: CSS decides (folded below 640 px, open above).
   const [open, setOpen] = useState<boolean | null>(null);
@@ -26,9 +28,9 @@ export default function ZoneList({ zones, status, error, selectedId, onSelect, o
 
   return (
     <div className="pointer-events-auto flex min-h-0 max-h-full w-[17rem] flex-col overflow-hidden rounded-2xl bg-white/95 shadow-xl shadow-slate-900/10 ring-1 ring-slate-200/80 backdrop-blur">
-      <button onClick={toggle} aria-expanded={open ?? undefined}className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
+      <button onClick={toggle} aria-expanded={open ?? undefined} className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
         <Trees className="h-4 w-4 text-emerald-600" />
-        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">Monitored areas</span>
+        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">{tx("Monitored areas")}</span>
         {status === "success" && <span className="ml-auto text-[12px] font-semibold tabular-nums text-slate-400">{zones.length}</span>}
         <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${status === "success" ? "" : "ml-auto"} ${chevron}`} />
       </button>
@@ -41,9 +43,9 @@ export default function ZoneList({ zones, status, error, selectedId, onSelect, o
         {status === "error" && (
           <div className="flex flex-col items-center gap-2 px-3 py-5 text-center">
             <AlertTriangle className="h-5 w-5 text-amber-500" />
-            <p className="text-[12.5px] leading-relaxed text-slate-600">{error || "Could not load the monitored areas."}</p>
+            <p className="text-[12.5px] leading-relaxed text-slate-600">{tx(error || "Could not load the monitored areas.")}</p>
             <button onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-slate-700">
-              <RotateCcw className="h-3 w-3" /> Try again
+              <RotateCcw className="h-3 w-3" /> {tx("Try again")}
             </button>
           </div>
         )}
@@ -70,7 +72,7 @@ export default function ZoneList({ zones, status, error, selectedId, onSelect, o
                 </span>
               </span>
               <span className="text-right">
-                <span className="block text-[11.5px] font-semibold" style={{ color: st.color }}>{st.label}</span>
+                <span className="block text-[11.5px] font-semibold" style={{ color: st.color }}>{tx(st.label)}</span>
                 <span className="block text-[11px] tabular-nums text-slate-400">{fmtSigned(z.summary.fitted_change)}</span>
               </span>
             </button>
@@ -83,7 +85,7 @@ export default function ZoneList({ zones, status, error, selectedId, onSelect, o
           {LEGEND.map((t) => (
             <span key={t} className="flex items-center gap-1.5 text-[11.5px] font-medium text-slate-600">
               <span className="h-2 w-2 rounded-full" style={{ background: TREND_STYLE[t].color }} />
-              {TREND_STYLE[t].label}
+              {tx(TREND_STYLE[t].label)}
             </span>
           ))}
         </div>

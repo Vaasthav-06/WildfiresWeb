@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 from backend.services.database import execute, query
-from backend.services.satellite_provider import DATA_SOURCE, get_provider
+from backend.services.satellite_provider import DATA_SOURCE, SatelliteServiceError, get_provider
 from backend.services.vegetation_trend import SERIES_FIRST_YEAR as FIRST_YEAR
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,11 @@ def seed() -> int:
     count = 0
     for zone in zones:
         for year in range(FIRST_YEAR, last_year + 1):
-            stats = provider.fetch_season_stats(zone["geojson"], year)
+            try:
+                stats = provider.fetch_season_stats(zone["geojson"], year)
+            except SatelliteServiceError as e:
+                logger.warning("%s %s skipped: %s", zone["name"], year, e)
+                continue
             if stats is None:
                 logger.warning("No Sentinel-2 data for %s %s", zone["name"], year)
                 continue

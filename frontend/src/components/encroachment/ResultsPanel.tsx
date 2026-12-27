@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, Download, Info, Loader2, RotateCcw } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 import {
   ha, type Analysis, type ChangeKey, type Filters, type Patch,
 } from "@/lib/encroachment";
@@ -29,9 +31,10 @@ const CONF_STYLE = {
 };
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  const { tx } = useLang();
   return (
     <div className="rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200/70">
-      <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{tx(label)}</p>
       <p className="text-[18px] font-bold tabular-nums tracking-tight text-slate-900">{value}</p>
       {sub && <p className="text-[11px] leading-snug text-slate-500">{sub}</p>}
     </div>
@@ -66,6 +69,7 @@ function downloadCsv(a: Analysis, region: string) {
 }
 
 function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: string; filters: Filters; onFilters: (f: Filters) => void }) {
+  const { tx } = useLang();
   const s = a.summary;
   const forestRow = a.transitions_ha[0] ?? [];
   const forestTo = a.land_cover_classes.map((c, i) => ({ c, v: forestRow[i] ?? 0 })).filter((x, i) => i !== 0 && x.v >= 1).sort((x, y) => y.v - x.v);
@@ -90,7 +94,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
       </div>
 
       <section>
-        <h3 className="mb-1.5 text-[12.5px] font-semibold text-slate-800">Change types <span className="font-normal text-slate-400">(click to show or hide on the map)</span></h3>
+        <h3 className="mb-1.5 text-[12.5px] font-semibold text-slate-800">{tx("Change types")} <span className="font-normal text-slate-400">(click to show or hide on the map)</span></h3>
         <table className="w-full text-[12px] tabular-nums">
           <thead>
             <tr className="text-left text-[10.5px] uppercase tracking-wide text-slate-500">
@@ -124,7 +128,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
       </section>
 
       <section>
-        <h3 className="mb-1.5 text-[12.5px] font-semibold text-slate-800">Land cover inside the boundary</h3>
+        <h3 className="mb-1.5 text-[12.5px] font-semibold text-slate-800">{tx("Land cover inside the boundary")}</h3>
         <div className="space-y-1.5">
           {a.land_cover.filter((l) => l.before_ha + l.after_ha > 0).map((l) => (
             <div key={l.class} className="text-[11.5px]">
@@ -147,7 +151,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
       </section>
 
       <section className="rounded-xl bg-slate-50 p-3 text-[11.5px] leading-relaxed text-slate-600 ring-1 ring-slate-200/70">
-        <h3 className="mb-1 text-[12px] font-semibold text-slate-800">Data quality</h3>
+        <h3 className="mb-1 text-[12px] font-semibold text-slate-800">{tx("Data quality")}</h3>
         <ul className="space-y-0.5">
           <li>Imagery covers <b>{s.imagery_coverage_pct ?? "—"}%</b> of the {ha(s.reserve_area_ha)} boundary; <b>{s.clear_pixels_pct ?? "—"}%</b> of that had clear pixels in both years.</li>
           <li>Images: {a.before.period} and {a.after.period} (Sentinel-2, yearly median).</li>
@@ -163,7 +167,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
           <Download className="h-3.5 w-3.5" /> GeoJSON
         </button>
         <button onClick={() => downloadCsv(a, regionId)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-200">
-          <Download className="h-3.5 w-3.5" /> CSV table
+          <Download className="h-3.5 w-3.5" /> {tx("CSV table")}
         </button>
       </div>
     </div>
@@ -245,6 +249,7 @@ function MethodTab({ a }: { a: Analysis }) {
 
 export default function ResultsPanel(props: Props) {
   const { analysis: a, status, fetching, error, onRetry, regionId } = props;
+  const { tx } = useLang();
   const [tab, setTab] = useState<Tab>("summary");
   // null = not toggled yet: CSS decides (folded on phones, open on larger screens).
   const [open, setOpen] = useState<boolean | null>(null);
@@ -257,7 +262,7 @@ export default function ResultsPanel(props: Props) {
         className="flex items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50"
         aria-expanded={open ?? undefined}
       >
-        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">Results</span>
+        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">{tx("Results")}</span>
         {a && <span className="text-[12px] text-slate-400">{a.before.year} → {a.after.year}</span>}
         <ChevronDown className={`ml-auto h-4 w-4 text-slate-400 transition-transform ${open === null ? "sm:rotate-180" : open ? "rotate-180" : ""}`} />
       </button>
@@ -267,7 +272,7 @@ export default function ResultsPanel(props: Props) {
           {(["summary", "patches", "method"] as Tab[]).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={`rounded-t-lg px-3 py-1.5 text-[12.5px] font-semibold capitalize transition-colors ${tab === t ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:text-slate-800"}`}>
-              {t}{t === "patches" && a ? ` (${props.visible.length})` : ""}
+              {tx(t[0].toUpperCase() + t.slice(1))}{t === "patches" && a ? ` (${props.visible.length})` : ""}
             </button>
           ))}
         </div>
@@ -275,21 +280,22 @@ export default function ResultsPanel(props: Props) {
           {status === "pending" && (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
-              <p className="text-[13px] font-semibold text-slate-700">Loading the results…</p>
+              <p className="text-[13px] font-semibold text-slate-700">{tx("Loading the results…")}</p>
               <p className="text-[12px] leading-relaxed text-slate-500">Saved results for this pair of years.</p>
             </div>
           )}
           {status === "error" && (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <AlertTriangle className="h-6 w-6 text-amber-500" />
-              <p className="text-[13px] text-slate-700">{error || "The analysis could not be loaded."}</p>
+              <p className="text-[13px] text-slate-700">{tx(error || "Could not load")}</p>
               <button onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-slate-700">
-                <RotateCcw className="h-3.5 w-3.5" /> Try again
+                <RotateCcw className="h-3.5 w-3.5" /> {tx("Try again")}
               </button>
             </div>
           )}
           {status === "success" && a && regionId && (
             <div className={fetching ? "opacity-60 transition-opacity" : ""}>
+              <EnglishNote className="mb-2" />
               {tab === "summary" && <Summary a={a} regionId={regionId} filters={props.filters} onFilters={props.onFilters} />}
               {tab === "patches" && <PatchList a={a} filters={props.filters} onFilters={props.onFilters} visible={props.visible} selectedId={props.selectedId} onSelect={props.onSelect} />}
               {tab === "method" && <MethodTab a={a} />}

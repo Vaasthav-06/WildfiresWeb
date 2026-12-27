@@ -63,7 +63,7 @@ export default function VegetationMap({ zones, selectedId, area, drawMode, onZon
         style: { color: st.color, weight: 2.5, fillColor: st.color, fillOpacity: 0.15 },
       });
       layer.bindTooltip(
-        `<div style="font:12px/1.45 Inter,system-ui"><b>${escapeHtml(z.name)}</b><br/>` +
+        `<div style="font:12px/1.45 var(--font-inter),system-ui"><b>${escapeHtml(z.name)}</b><br/>` +
         `<span style="color:${st.color};font-weight:600">${st.label}</span> · NDVI ${z.summary.first_ndvi.toFixed(3)} → ${z.summary.last_ndvi.toFixed(3)}</div>`,
         { direction: "top", sticky: true },
       );
@@ -78,8 +78,10 @@ export default function VegetationMap({ zones, selectedId, area, drawMode, onZon
       const all = L.latLngBounds([]);
       layers.forEach((l) => all.extend(l.getBounds()));
       // Keep every reserve clear of the top bar and the left card.
-      const wide = map.getSize().x >= 640;
-      if (all.isValid()) map.fitBounds(all, { paddingTopLeft: [wide ? 320 : 30, 110], paddingBottomRight: [50, 40] });
+      map.invalidateSize({ pan: false });
+      const { x } = map.getSize();
+      const left = x >= 900 ? 320 : 30;
+      if (all.isValid()) map.fitBounds(all, { paddingTopLeft: [left, 110], paddingBottomRight: [50, 60], animate: false });
     }
   }, [zones]);
 

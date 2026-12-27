@@ -3,11 +3,11 @@ export interface RegionAnalysisResponse {
   region_name: string;
   state: string;
   area_sq_km: number;
+  official_boundary?: boolean;
   coordinates: { lat: number; lon: number };
   risk: {
-    label: "Low" | "Moderate" | "High" | "Very High" | "Extreme";
+    label: string;
     probability: number;
-    confidence: number;
   };
   model: {
     name: string;
@@ -22,6 +22,7 @@ export interface RegionAnalysisResponse {
     vpd: number;
     svp: number;
   };
+  /** Fixed weather rules in plain words. Not the model's own reasoning. */
   feature_importance: Array<{
     feature: string;
     direction: "up" | "down" | "neutral";

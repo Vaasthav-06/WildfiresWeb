@@ -51,8 +51,8 @@ Without the chatbot (`RAG_ENABLED=0`) the backend needs about 340 MB less.
 | Out | `raw.githubusercontent.com` | heatmap file (every 10 min) |
 | Out | Neon host (`*.neon.tech`, port 5432) | database, **until the move** |
 | Out | `acme-v02.api.letsencrypt.org` | certificates |
-| Out (build only) | Docker Hub, PyPI, `download.pytorch.org`, npm registry, `huggingface.co` | building the images |
-| Visitors' browsers | `server.arcgisonline.com`, `gibs.earthdata.nasa.gov`, `fonts.googleapis.com`/`fonts.gstatic.com`, `api.open-meteo.com` | map tiles, font, weather fallback (allowed in the CSP) |
+| Out (build only) | Docker Hub, PyPI, `download.pytorch.org`, npm registry, `huggingface.co`, `fonts.googleapis.com`/`fonts.gstatic.com` (the frontend build downloads the Inter font once) | building the images |
+| Visitors' browsers | `server.arcgisonline.com`, `gibs.earthdata.nasa.gov`, `api.open-meteo.com` | map tiles, weather fallback (allowed in the CSP); the font is served by the site |
 
 Ports 3000, 8000 and 5432 are never opened to the outside; they stay inside the Docker network.
 
@@ -80,3 +80,6 @@ One `A` record (and `AAAA` if the server has IPv6) for the subdomain, pointing t
 - Memory while a new encroachment year pair is analysed (not measured).
 - Response times with Nginx and TLS in front, from a computer on another network.
 - PostGIS container memory after the move.
+
+## 9. Measured in Docker (27 Dec 2026, Ubuntu 24.04 in WSL)
+Images: backend 1.66 GB (without the chatbot), frontend 452 MB. Memory: backend 193 MB at start and 407 MB after load, frontend 50 MB, Nginx 20 MB, PostGIS 86 MB. The satellite images (2.07 GB) are not needed on the server. The minimum server of section 3 (2 vCPU, 4 GB RAM, 40 GB disk) is enough for a small number of users.

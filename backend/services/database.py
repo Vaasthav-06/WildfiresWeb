@@ -15,6 +15,41 @@ class PoolTimeout(Exception):
     """Every connection stayed busy for DB_POOL_WAIT_SECONDS."""
 
 
+class DatabaseDown(Exception):
+    """The database could not be reached a moment ago; not tried again yet."""
+
+
+class _Breaker:
+    """After a failed connection the database is left alone for DB_RETRY_SECONDS and requests fail at once
+    (503). Then one request tries again while the others keep failing fast. Without this, every request
+    would wait for its own connection timeout and block the pages that need no database."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._down_until = 0.0
+        self._trying = False
+
+    def before_connect(self) -> None:
+        with self._lock:
+            if self._down_until == 0.0:
+                return
+            if self._trying or time.monotonic() < self._down_until:
+                raise DatabaseDown("database unreachable")
+            self._trying = True
+
+    def result(self, ok: bool) -> None:
+        with self._lock:
+            self._trying = False
+            self._down_until = 0.0 if ok else time.monotonic() + settings.DB_RETRY_SECONDS
+
+    def is_down(self) -> bool:
+        with self._lock:
+            return self._down_until != 0.0 and (self._trying or time.monotonic() < self._down_until)
+
+
+breaker = _Breaker()
+
+
 class _Pool:
     """Thread-safe pool that waits for a free connection (instead of failing at once) and keeps up to
     `maxconn` connections open between requests, so busy moments do not reopen TLS connections."""
@@ -30,12 +65,26 @@ class _Pool:
         self._lock = threading.Lock()
 
     def _connect(self):
-        return psycopg2.connect(self._dsn, connect_timeout=settings.DB_CONNECT_TIMEOUT)
+        breaker.before_connect()
+        try:
+            conn = psycopg2.connect(
+                self._dsn, connect_timeout=settings.DB_CONNECT_TIMEOUT,
+                # Notice a silently broken network within about 30 s instead of many minutes.
+                keepalives=1, keepalives_idle=15, keepalives_interval=5, keepalives_count=3, tcp_user_timeout=30000)
+        except Exception:
+            breaker.result(False)
+            raise
+        breaker.result(True)
+        return conn
 
     def getconn(self):
+        if breaker.is_down():
+            raise DatabaseDown("database unreachable")
         if not self._slots.acquire(timeout=settings.DB_POOL_WAIT_SECONDS):
             raise PoolTimeout("all database connections are busy")
         try:
+            if breaker.is_down():  # it went down while this request was waiting
+                raise DatabaseDown("database unreachable")
             conn, stale = None, []
             now = time.monotonic()
             with self._lock:
@@ -92,7 +141,9 @@ def get_pool() -> _Pool | None:
         logger.warning("DATABASE_URL not set — running without database")
         return None
 
-    with _pool_lock:
+    if breaker.is_down() or not _pool_lock.acquire(timeout=3):  # another request is already connecting
+        return None
+    try:
         if _pool is not None:
             return _pool
         try:
@@ -102,16 +153,26 @@ def get_pool() -> _Pool | None:
             _available = True
             init_schema()
             logger.info("Connected to PostgreSQL")
+        except DatabaseDown:
+            pass  # already logged when the connection failed
         except Exception as e:
             logger.error(f"Database connection failed: {type(e).__name__}: {e}")
             _available = False
             _pool = None
+    finally:
+        _pool_lock.release()
 
     return _pool
 
 
+def close_pool() -> None:
+    """Close the idle connections at shutdown."""
+    if _pool is not None:
+        _pool.discard_idle()
+
+
 def is_available() -> bool:
-    return _available and _pool is not None
+    return _available and _pool is not None and not breaker.is_down()
 
 
 def init_schema():

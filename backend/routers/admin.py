@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Depends, status
 from backend.schemas.auth_schemas import ZoneCreate, ZoneOut, ZoneUpdate
 from backend.services.database import (
-    DatabaseUnavailable, execute_returning, execute_strict, is_available, query_strict,
+    DatabaseUnavailable, execute_returning, execute_strict, query_strict,
 )
 from backend.middleware.auth_middleware import require_admin
 
@@ -23,11 +23,6 @@ def execute(sql: str, params: tuple = None) -> int:
         return execute_strict(sql, params)
     except DatabaseUnavailable:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
-
-
-def _check_db():
-    if not is_available():
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database not available")
 
 
 @router.get("/zones", response_model=list[ZoneOut])
@@ -141,10 +136,13 @@ def get_zone_geojson(zone_id: int, _: dict = Depends(require_admin)):
 def system_stats(_: dict = Depends(require_admin)):
     zone_count = query("SELECT COUNT(*) as c FROM zones")[0]["c"]
     user_count = query("SELECT COUNT(*) as c FROM users")[0]["c"]
-    alert_count = query("SELECT COUNT(*) as c FROM alerts_history")[0]["c"]
+    version = query("SELECT current_setting('server_version') AS v, PostGIS_Lib_Version() AS postgis")[0]
+    from backend.services.geo_fence import get_alerts
+    alerts = get_alerts(1)
     return {
         "zones": zone_count,
         "users": user_count,
-        "alerts": alert_count,
+        "alerts": alerts["total"] if alerts["available"] else None,  # fires inside reserves now; null = NASA down
         "db_connected": True,
+        "db_version": version["v"], "postgis_version": version["postgis"],
     }

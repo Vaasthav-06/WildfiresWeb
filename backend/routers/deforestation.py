@@ -16,8 +16,8 @@ from backend import settings
 from backend.middleware.rate_limit import rate_limit
 from backend.services.database import DatabaseUnavailable, query, query_strict
 from backend.services.satellite_provider import (
-    CLOUD_FILTER_PCT, DATA_SOURCE, DATA_SOURCE_PREFIX, SatelliteBudgetExceeded, _scan_slots, browser_link,
-    get_provider, season_dates,
+    CLOUD_FILTER_PCT, DATA_SOURCE, DATA_SOURCE_PREFIX, SatelliteBudgetExceeded, SatelliteBusy,
+    SatelliteServiceError, browser_link, get_provider, scan_slot, season_dates,
 )
 from backend.services.vegetation_trend import SERIES_FIRST_YEAR, TREND_THRESHOLD, summarize
 
@@ -163,16 +163,15 @@ def analyze_area(body: AreaRequest):
 
     geometry = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
     years = list(range(SERIES_FIRST_YEAR, _last_complete_year() + 1))
-    slots = _scan_slots()  # shared with NDVI Change scans (Sentinel Hub quota)
-    if not slots.acquire(timeout=90):
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy measuring other areas. Try again in a minute.")
     try:
-        with ThreadPoolExecutor(max_workers=len(years)) as pool:
+        with scan_slot(), ThreadPoolExecutor(max_workers=len(years)) as pool:  # shared with NDVI Change scans
             stats = list(pool.map(lambda y: provider.fetch_period_stats(geometry, *season_dates(y)), years))
-    except SatelliteBudgetExceeded as e:
+    except SatelliteBusy:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy measuring other areas. Try again in a minute.")
+    except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
+        # One failed year would leave a gap in the trend, so the whole measurement is reported as failed.
+        # Years that did arrive are saved, so a second try is quick.
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
-    finally:
-        slots.release()
 
     yearly = []
     for year, st in zip(years, stats):
@@ -189,7 +188,7 @@ def analyze_area(body: AreaRequest):
         })
     if not yearly:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY,
-                            "Sentinel-2 returned no usable images for this area. Try again, or draw a different area.")
+                            "Sentinel-2 has no clear images of this area in any season. Draw a different area.")
 
     overlaps = query(
         """SELECT name FROM zones WHERE type = 'reserve' AND geom IS NOT NULL

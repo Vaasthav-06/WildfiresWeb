@@ -4,6 +4,7 @@ Satellite data from Sentinel-2 (Copernicus). Every number returned here is measu
 
 import json, os, logging, math, hashlib, threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from abc import ABC, abstractmethod
@@ -13,6 +14,28 @@ logger = logging.getLogger(__name__)
 
 class SatelliteBudgetExceeded(Exception):
     """The server used its daily share of the Copernicus Sentinel Hub quota (SAT_DAILY_BUDGET)."""
+
+
+class SatelliteServiceError(Exception):
+    """Copernicus did not answer or refused the request. This does not mean "no clear images"."""
+
+
+class SatelliteBusy(Exception):
+    """Too many satellite measurements are running or waiting."""
+
+
+class ZoneNotFound(Exception):
+    pass
+
+
+SERVICE_DOWN = "The Copernicus satellite service cannot be reached right now. Please try again in a few minutes."
+
+
+def _http_error(status_code: int) -> SatelliteServiceError:
+    if status_code in (402, 403, 429):
+        return SatelliteServiceError("The Copernicus satellite service refused the request because its usage limit "
+                                     "was reached. Please try again later.")
+    return SatelliteServiceError(SERVICE_DOWN)
 
 
 class _DailyBudget:
@@ -55,6 +78,31 @@ def _scan_slots() -> threading.BoundedSemaphore:
 
 
 _SLOTS: threading.BoundedSemaphore | None = None
+_MAX_WAITING = 6       # each waiting request holds a server thread, so only a few may queue
+_waiting = 0
+_waiting_lock = threading.Lock()
+
+
+@contextmanager
+def scan_slot(timeout: float = 60):
+    """Hold one measurement slot. Raises SatelliteBusy when the queue is full or the wait is too long."""
+    global _waiting
+    slots = _scan_slots()
+    if not slots.acquire(blocking=False):
+        with _waiting_lock:
+            if _waiting >= _MAX_WAITING:
+                raise SatelliteBusy()
+            _waiting += 1
+        try:
+            if not slots.acquire(timeout=timeout):
+                raise SatelliteBusy()
+        finally:
+            with _waiting_lock:
+                _waiting -= 1
+    try:
+        yield
+    finally:
+        slots.release()
 
 NDVI_THRESHOLDS = {
     "dense": (0.6, 1.0),
@@ -333,7 +381,8 @@ class SentinelHubProvider(SatelliteProvider):
         return None
 
     def fetch_period_stats(self, geometry: dict, start: date, end: date) -> dict | None:
-        """Measured NDVI statistics for one period (start and end dates both included), or None.
+        """Measured NDVI statistics for one period (start and end dates both included). None means that
+        no clear image exists; SatelliteServiceError means that the service did not answer.
 
         Per pixel: median NDVI of all clear images in the period. Returned: the median, 10th and
         90th percentiles and mean of those pixel values, the vegetated share (NDVI > 0.4) and
@@ -344,7 +393,7 @@ class SentinelHubProvider(SatelliteProvider):
             return hit
         token = self._get_token()
         if not token:
-            return None
+            raise SatelliteServiceError(SERVICE_DOWN)
         budget.take()
 
         try:
@@ -386,10 +435,12 @@ class SentinelHubProvider(SatelliteProvider):
             )
             if r.status_code != 200:
                 logger.warning(f"Sentinel Hub stats failed for {start}..{end}: {r.status_code} {r.text[:200]}")
-                return None
+                raise _http_error(r.status_code)
+            failed = False
             for interval in r.json().get("data", []):
                 if interval.get("error"):
                     logger.warning(f"Sentinel Hub stats error for {start}..{end}: {interval['error']}")
+                    failed = True
                     continue
                 stats = interval.get("outputs", {}).get("default", {}).get("bands", {}).get("B0", {}).get("stats", {})
                 pct = stats.get("percentiles", {})
@@ -411,10 +462,15 @@ class SentinelHubProvider(SatelliteProvider):
                 if _is_settled(end):
                     _cache_write(name, out)
                 return out
-            logger.warning(f"Sentinel Hub returned no NDVI for {start}..{end} (no clear images?)")
+            if failed:
+                raise SatelliteServiceError(SERVICE_DOWN)
+            logger.warning(f"Sentinel Hub returned no NDVI for {start}..{end} (no clear images)")
+            return None
+        except SatelliteServiceError:
+            raise
         except Exception as e:
-            logger.warning(f"Sentinel Hub API error: {e}")
-        return None
+            logger.warning(f"Sentinel Hub API error: {type(e).__name__}: {e}")
+            raise SatelliteServiceError(SERVICE_DOWN) from e
 
     def fetch_season_stats(self, geojson: str, year: int) -> tuple[float, float] | None:
         """(median NDVI, % of the area that is vegetated) for the default season of a year, or None."""
@@ -466,13 +522,14 @@ class SentinelHubProvider(SatelliteProvider):
             return None
 
     def ndvi_image(self, geometry: dict, start: date, end: date) -> bytes | None:
-        """PNG picture of the per-pixel median NDVI in the period, clipped to the area."""
+        """PNG picture of the per-pixel median NDVI in the period, clipped to the area.
+        Raises SatelliteServiceError when the service does not answer."""
         name = f"img640_{_cache_key(json.dumps(geometry, sort_keys=True), start, end)}.png"
         if _is_settled(end) and (hit := _cache_read(name)) is not None:
             return hit
         token = self._get_token()
         if not token:
-            return None
+            raise SatelliteServiceError(SERVICE_DOWN)
         budget.take()
         try:
             import requests
@@ -500,18 +557,23 @@ class SentinelHubProvider(SatelliteProvider):
                     _cache_write(name, r.content)
                 return r.content
             logger.warning(f"Sentinel Hub image failed: {r.status_code} {r.text[:200]}")
+            raise _http_error(r.status_code)
+        except SatelliteServiceError:
+            raise
         except Exception as e:
-            logger.warning(f"Sentinel Hub image error: {e}")
-        return None
+            logger.warning(f"Sentinel Hub image error: {type(e).__name__}: {e}")
+            raise SatelliteServiceError(SERVICE_DOWN) from e
 
     def analyze_periods(self, zone_id: int, before: tuple[date, date], after: tuple[date, date],
                         data_source: str | None = None) -> SatelliteScanResult | None:
-        """Compare two periods of one zone. The four requests (two statistics, two image lists) run at once."""
-        from backend.services.database import query
+        """Compare two periods of one zone. The four requests (two statistics, two image lists) run at once.
+        None means that one period has no clear image. Raises ZoneNotFound, DatabaseUnavailable or
+        SatelliteServiceError for everything else that can go wrong."""
+        from backend.services.database import query_strict
 
-        rows = query("SELECT name, ST_AsGeoJSON(geom) as geojson, area_ha FROM zones WHERE id = %s AND geom IS NOT NULL", (zone_id,))
+        rows = query_strict("SELECT name, ST_AsGeoJSON(geom) as geojson, area_ha FROM zones WHERE id = %s AND geom IS NOT NULL", (zone_id,))
         if not rows:
-            return None
+            raise ZoneNotFound()
         zone_name, area_ha = rows[0]["name"], rows[0]["area_ha"]
         geometry = json.loads(rows[0]["geojson"])
 

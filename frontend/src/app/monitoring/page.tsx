@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/constants";
 import { fetchJson } from "@/lib/fetchJson";
+import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 import { m as motion } from "framer-motion";
 import {
   Satellite, Activity, Calendar, TrendingDown, TrendingUp, Minus,
@@ -85,22 +87,27 @@ function checkPeriod(p: Period, label: string, limits: Limits | null): string | 
   return null;
 }
 
+/** The last year whose October-December season is over. */
+const LAST_FULL_YEAR = String(new Date().getUTCFullYear() - 1);
+
 export default function MonitoringPage() {
+  const { tx } = useLang();
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [zoneId, setZoneId] = useState<number | null>(null);
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const [limits, setLimits] = useState<Limits | null>(null);
   const [history, setHistory] = useState<ScanHistory[]>([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<"season" | "custom">("season");
   const [beforeYear, setBeforeYear] = useState("2019");
-  const [afterYear, setAfterYear] = useState("2025");
+  const [afterYear, setAfterYear] = useState(LAST_FULL_YEAR);
   const [fromMonth, setFromMonth] = useState(10);
   const [toMonth, setToMonth] = useState(12);
   const [custom, setCustom] = useState<{ before: Period; after: Period }>({
     before: { start: "2019-10-01", end: "2019-12-31" },
-    after: { start: "2025-10-01", end: "2025-12-31" },
+    after: { start: `${LAST_FULL_YEAR}-10-01`, end: `${LAST_FULL_YEAR}-12-31` },
   });
 
   const [scanning, setScanning] = useState(false);
@@ -109,20 +116,32 @@ export default function MonitoringPage() {
   const [tab, setTab] = useState<"scan" | "history">("scan");
 
   const loadHistory = useCallback(() => {
-    fetchJson<ScanHistory[]>(api("/api/v1/monitoring/history?limit=20")).then(setHistory).catch(() => {});
+    fetchJson<ScanHistory[]>(api("/api/v1/monitoring/history?limit=20")).then((h) => { setHistory(h); setHistoryFailed(false); }).catch(() => setHistoryFailed(true));
   }, []);
 
-  useEffect(() => {
-    const onErr = (e: Error) => setLoadError(e.message);
-    fetchJson<ZoneItem[]>(api("/api/v1/gis/map-data")).then((all) => {
-      const reserves = all.filter((x) => x.type === "reserve");
-      setZones(reserves);
-      if (reserves.length > 0) setZoneId(reserves[0].id);
-    }).catch(onErr);
-    fetchJson<ProviderInfo>(api("/api/v1/monitoring/provider")).then(setProvider).catch(onErr);
-    fetchJson<Limits>(api("/api/v1/monitoring/limits")).then(setLimits).catch(onErr);
+  const loadAll = useCallback(() => {
+    let failed = false;
+    const onErr = (e: Error) => { failed = true; setLoadError(e.message); };
+    Promise.all([
+      fetchJson<ZoneItem[]>(api("/api/v1/gis/map-data")).then((all) => {
+        const reserves = all.filter((x) => x.type === "reserve");
+        setZones(reserves);
+        if (reserves.length > 0) setZoneId((cur) => cur ?? reserves[0].id);
+      }).catch(onErr),
+      fetchJson<ProviderInfo>(api("/api/v1/monitoring/provider")).then(setProvider).catch(onErr),
+      fetchJson<Limits>(api("/api/v1/monitoring/limits")).then(setLimits).catch(onErr),
+    ]).then(() => { if (!failed) setLoadError(null); });
     loadHistory();
   }, [loadHistory]);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  // After a failed load (server restarting, database briefly down) try again every 30 s until it works.
+  useEffect(() => {
+    if (!loadError) return;
+    const id = setInterval(loadAll, 30_000);
+    return () => clearInterval(id);
+  }, [loadError, loadAll]);
 
   const minYear = Number((limits?.earliest_date ?? "2015").slice(0, 4));
   const maxYear = new Date().getFullYear();
@@ -192,25 +211,26 @@ export default function MonitoringPage() {
     <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC]">
       {loadError && (
         <div role="alert" className="border-b border-red-200 bg-red-50 px-6 py-2 text-[13px] text-red-700">
-          Could not load some data: {loadError}
+          Could not load some data: {tx(loadError)}. Trying again every 30 seconds.
         </div>
       )}
       {/* Header */}
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2"><Satellite className="h-5 w-5 text-blue-600" /><h1 className="text-[20px] font-bold text-slate-900 tracking-tight">NDVI Change</h1></div>
+            <div className="flex items-center gap-2"><Satellite className="h-5 w-5 text-blue-600" /><h1 className="text-[20px] font-bold text-slate-900 tracking-tight">{tx("NDVI Change")}</h1></div>
             <p className="text-[12px] text-slate-500 mt-0.5">Compare how green a forest was in any two periods · measured from Sentinel-2 satellite images</p>
+            <EnglishNote />
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {provider && (
               <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${provider.available ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
                 {provider.available ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-                {provider.available ? `${provider.name} connected` : `${provider.name} not connected`}
+                {provider.available ? `${provider.name} connected` : `${provider.name} not connected: only saved measurements can be shown`}
               </span>
             )}
             <button onClick={runScan} disabled={scanning || !zoneId || !!plan.error} className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-[13px] font-bold text-white hover:bg-blue-700 disabled:opacity-50 transition-all shadow-md shadow-blue-200">
-              <Play className="h-4 w-4" />{scanning ? "Measuring..." : "Run Detection"}
+              <Play className="h-4 w-4" />{tx(scanning ? "Measuring..." : "Run Detection")}
             </button>
           </div>
         </div>
@@ -222,7 +242,7 @@ export default function MonitoringPage() {
           <div className="space-y-4">
             {/* Zone selector */}
             <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200/60">
-              <div className="flex items-center gap-2 mb-3"><MapPin className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">Target Zone</span></div>
+              <div className="flex items-center gap-2 mb-3"><MapPin className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">{tx("Target Zone")}</span></div>
               <select aria-label="Target zone" value={zoneId || ""} onChange={(e) => setZoneId(Number(e.target.value))} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[13px] font-semibold text-slate-700">
                 {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
               </select>
@@ -236,30 +256,30 @@ export default function MonitoringPage() {
 
             {/* Time range */}
             <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200/60">
-              <div className="flex items-center gap-2 mb-3"><Calendar className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">Time Range</span></div>
+              <div className="flex items-center gap-2 mb-3"><Calendar className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">{tx("Time Range")}</span></div>
               <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="tablist">
                 {([["season", "Same months, two years"], ["custom", "Any dates"]] as const).map(([k, label]) => (
-                  <button key={k} role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${mode === k ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{label}</button>
+                  <button key={k} role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${mode === k ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{tx(label)}</button>
                 ))}
               </div>
 
               {mode === "season" ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400">Baseline year
+                    <label className="text-[10px] font-bold uppercase text-slate-400">{tx("Baseline year")}
                       <input type="number" inputMode="numeric" min={minYear} max={maxYear} value={beforeYear} onChange={(e) => setBeforeYear(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[13px] font-normal normal-case text-slate-700" />
                     </label>
-                    <label className="text-[10px] font-bold uppercase text-slate-400">Compare year
+                    <label className="text-[10px] font-bold uppercase text-slate-400">{tx("Compare year")}
                       <input type="number" inputMode="numeric" min={minYear} max={maxYear} value={afterYear} onChange={(e) => setAfterYear(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[13px] font-normal normal-case text-slate-700" />
                     </label>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400">From month
+                    <label className="text-[10px] font-bold uppercase text-slate-400">{tx("From month")}
                       <select value={fromMonth} onChange={(e) => setFromMonth(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[13px] font-normal normal-case text-slate-700">
                         {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                       </select>
                     </label>
-                    <label className="text-[10px] font-bold uppercase text-slate-400">To month
+                    <label className="text-[10px] font-bold uppercase text-slate-400">{tx("To month")}
                       <select value={toMonth} onChange={(e) => setToMonth(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[13px] font-normal normal-case text-slate-700">
                         {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                       </select>
@@ -271,7 +291,7 @@ export default function MonitoringPage() {
                 <div className="space-y-3">
                   {(["before", "after"] as const).map((k) => (
                     <div key={k}>
-                      <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">{k === "before" ? "Baseline period" : "Comparison period"}</p>
+                      <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">{tx(k === "before" ? "Baseline period" : "Comparison period")}</p>
                       <div className="grid grid-cols-2 gap-2">
                         {(["start", "end"] as const).map((f) => (
                           <input key={f} type="date" aria-label={`${k === "before" ? "Baseline" : "Comparison"} ${f === "start" ? "from" : "to"}`}
@@ -297,7 +317,7 @@ export default function MonitoringPage() {
 
             {/* Data source */}
             <div className="rounded-2xl bg-gradient-to-br from-slate-50 to-blue-50 p-4 ring-1 ring-slate-200/60">
-              <div className="flex items-center gap-2 mb-2"><Database className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold text-slate-700">Where the data comes from</span></div>
+              <div className="flex items-center gap-2 mb-2"><Database className="h-4 w-4 text-blue-600" /><span className="text-[12px] font-bold text-slate-700">{tx("Where the data comes from")}</span></div>
               <ul className="space-y-1.5 text-[12px] leading-relaxed text-slate-600">
                 <li><b>Satellite:</b> Sentinel-2 (European Space Agency), Level-2A images, 10 m detail.</li>
                 <li><b>Service:</b> Copernicus Data Space Ecosystem. Every number is measured live from these images when you press Run Detection. Nothing is estimated or made up.</li>
@@ -317,7 +337,7 @@ export default function MonitoringPage() {
             <div className="flex gap-1 border-b border-slate-200">
               {[{ key: "scan" as const, label: "Change Detection", icon: Activity }, { key: "history" as const, label: "Scan History", icon: Clock }].map((t) => (
                 <button key={t.key} onClick={() => setTab(t.key)} className={`flex items-center gap-2 px-5 py-3 text-[13px] font-medium border-b-2 transition-colors ${tab === t.key ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
-                  <t.icon className="h-3.5 w-3.5" />{t.label}
+                  <t.icon className="h-3.5 w-3.5" />{tx(t.label)}
                 </button>
               ))}
               {history.length > 0 && <span className="ml-auto self-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-600">last {history.length} scans</span>}
@@ -327,7 +347,7 @@ export default function MonitoringPage() {
             {scanning && tab === "scan" && (
               <div className="flex flex-col items-center justify-center py-16 rounded-2xl bg-white ring-1 ring-slate-200/60">
                 <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-blue-600 border-t-transparent mb-4" />
-                <p className="text-[14px] font-semibold text-slate-700">Measuring satellite images...</p>
+                <p className="text-[14px] font-semibold text-slate-700">{tx("Measuring satellite images...")}</p>
                 <p className="text-[12px] text-slate-400 mt-1 text-center px-4">Reading every clear Sentinel-2 image of {zone?.name ?? "the zone"} in both periods. A new period takes about 10–60 seconds; one measured before shows at once.</p>
               </div>
             )}
@@ -337,8 +357,8 @@ export default function MonitoringPage() {
               <div role="alert" className="flex items-start gap-3 rounded-2xl bg-red-50 p-4 ring-1 ring-red-200">
                 <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" />
                 <div>
-                  <p className="text-[13px] font-semibold text-red-800">The comparison could not be made</p>
-                  <p className="text-[12px] text-red-700 mt-0.5">{scanError}</p>
+                  <p className="text-[13px] font-semibold text-red-800">{tx("The comparison could not be made")}</p>
+                  <p className="text-[12px] text-red-700 mt-0.5">{tx(scanError)}</p>
                 </div>
               </div>
             )}
@@ -347,7 +367,7 @@ export default function MonitoringPage() {
             {!scanning && !scanError && !result && tab === "scan" && (
               <div className="rounded-2xl bg-white p-8 ring-1 ring-slate-200/60 text-center">
                 <Satellite className="mx-auto h-9 w-9 text-blue-500" />
-                <p className="mt-3 text-[15px] font-semibold text-slate-800">Choose a zone and two periods, then press Run Detection</p>
+                <p className="mt-3 text-[15px] font-semibold text-slate-800">{tx("Choose a zone and two periods, then press Run Detection")}</p>
                 <p className="mx-auto mt-1 max-w-md text-[12px] leading-relaxed text-slate-500">You will see a satellite greenness picture of each period side by side, the measured numbers, and the exact list of satellite images they came from, with links to check them on the official Copernicus Browser.</p>
               </div>
             )}
@@ -360,7 +380,7 @@ export default function MonitoringPage() {
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <span className="rounded-full px-3 py-1 text-[12px] font-bold text-white" style={{ background: SEV_COLORS[sev] }}>{sev === "none" ? "NO CLEAR CHANGE" : result.severity.toUpperCase()}</span>
                     <span className="text-[13px] font-semibold" style={{ color: SEV_COLORS[sev] }}>
-                      {result.change_type === "declining" ? <TrendingDown className="h-4 w-4 inline" /> : result.change_type === "improving" ? <TrendingUp className="h-4 w-4 inline" /> : <Minus className="h-4 w-4 inline" />} {result.change_type === "declining" ? "less green" : result.change_type === "improving" ? "greener" : "about the same"}
+                      {result.change_type === "declining" ? <TrendingDown className="h-4 w-4 inline" /> : result.change_type === "improving" ? <TrendingUp className="h-4 w-4 inline" /> : <Minus className="h-4 w-4 inline" />} {tx(result.change_type === "declining" ? "less green" : result.change_type === "improving" ? "greener" : "about the same")}
                     </span>
                   </div>
                   <h2 className="text-[17px] font-bold text-slate-900">{result.zone_name}</h2>
@@ -396,8 +416,8 @@ export default function MonitoringPage() {
                     { label: "Green area lost", value: result.affected_area_ha > 0 ? `${result.affected_area_ha.toLocaleString("en-IN", { maximumFractionDigits: 0 })} ha` : "None", cls: result.affected_area_ha > 0 ? "text-orange-600" : "text-emerald-600", hint: "Drop in green share × zone area" },
                   ].map((k) => (
                     <div key={k.label} className="rounded-2xl bg-white p-4 text-center ring-1 ring-slate-200/60" title={k.hint}>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">{k.label}</p>
-                      <p className={`text-[20px] font-black tabular-nums ${k.cls}`}>{k.value}</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">{tx(k.label)}</p>
+                      <p className={`text-[20px] font-black tabular-nums ${k.cls}`}>{tx(k.value)}</p>
                       <p className="mt-1 text-[10px] text-slate-400 leading-tight">{k.hint}</p>
                     </div>
                   ))}
@@ -420,12 +440,12 @@ export default function MonitoringPage() {
 
                 {/* How to read */}
                 <details className="rounded-xl bg-white px-4 py-3 ring-1 ring-slate-200/60 text-[12px] text-slate-600">
-                  <summary className="cursor-pointer font-semibold text-slate-700 inline-flex items-center gap-1.5"><Info className="h-3.5 w-3.5 text-blue-600" />How to read these numbers</summary>
+                  <summary className="cursor-pointer font-semibold text-slate-700 inline-flex items-center gap-1.5"><Info className="h-3.5 w-3.5 text-blue-600" />{tx("How to read these numbers")}</summary>
                   <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed">
                     <li><b>NDVI</b> is a greenness score from −1 to 1, worked out from red and near-infrared light: {ev.ndvi_formula}. Thick healthy forest is usually above 0.6; bare ground near 0.1; water below 0.</li>
                     <li><b>How it is measured:</b> {ev.method}</li>
                     <li><b>Median</b> = the middle value; half of the zone is greener, half is less green. <b>Range</b> shows the 10th to 90th percentile, so very low and very high spots are left out.</li>
-                    <li><b>Green share</b> = the part of the zone with NDVI above {ev.vegetated_threshold}. <b>Green area lost</b> = drop in green share × zone area{ev.zone_area_ha ? ` (${ev.zone_area_ha.toLocaleString("en-IN")} ha)` : ""}.</li>
+                    <li><b>{tx("Green share")}</b> = the part of the zone with NDVI above {ev.vegetated_threshold}. <b>Green area lost</b> = drop in green share × zone area{ev.zone_area_ha ? ` (${ev.zone_area_ha.toLocaleString("en-IN")} ha)` : ""}.</li>
                     <li><b>Change level:</b> less than 0.02 = no clear change, 0.02–0.05 minor, 0.05–0.10 moderate, 0.10–0.20 significant, 0.20 or more critical.</li>
                     <li><b>Limits:</b> a drop in greenness can come from fire, cutting, drought, crop harvest or a dry year. This page shows that greenness changed; it does not say why. Check the pictures and visit the place before acting.</li>
                   </ul>
@@ -439,7 +459,7 @@ export default function MonitoringPage() {
                     <p className="text-[10px] text-slate-400">Saved as: {result.data_source} · measured {new Date(result.detected_at).toLocaleString()}</p>
                   </div>
                   <button onClick={downloadEvidence} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50">
-                    <Download className="h-3.5 w-3.5" />Download evidence (JSON)
+                    <Download className="h-3.5 w-3.5" />{tx("Download evidence (JSON)")}
                   </button>
                 </div>
               </motion.div>
@@ -448,10 +468,16 @@ export default function MonitoringPage() {
             {/* History tab */}
             {tab === "history" && (
               <div className="space-y-3">
-                {history.length === 0 && (
+                {historyFailed && (
+                  <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-red-50 p-4 text-[13px] text-red-800 ring-1 ring-red-200">
+                    {tx("The scan history could not be loaded.")}
+                    <button onClick={loadHistory} className="rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold ring-1 ring-red-200 hover:bg-red-100">{tx("Try again")}</button>
+                  </div>
+                )}
+                {!historyFailed && history.length === 0 && (
                   <div className="flex flex-col items-center justify-center py-16 rounded-2xl bg-white ring-1 ring-slate-200/60 text-slate-400">
                     <Shield className="h-8 w-8 mb-3" />
-                    <p className="text-[14px] font-medium">No scans yet</p>
+                    <p className="text-[14px] font-medium">{tx("No scans yet")}</p>
                     <p className="text-[12px] mt-1">Run a change detection scan to see history</p>
                   </div>
                 )}
@@ -489,16 +515,17 @@ function historyPeriods(h: ScanHistory): string {
 }
 
 function PeriodCard({ label, p, zoneId, cloudPct }: { label: string; p: PeriodEvidence; zoneId: number; cloudPct: number }) {
+  const { tx } = useLang();
   const [imgState, setImgState] = useState<"loading" | "ok" | "error">("loading");
   const src = api(`/api/v1/monitoring/ndvi-image?zone_id=${zoneId}&start=${p.start}&end=${p.end}`);
   return (
     <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200/60 min-w-0">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{tx(label)}</p>
       <p className="text-[13px] font-semibold text-slate-800">{fmtDate(p.start)} – {fmtDate(p.end)}</p>
 
       <div className="relative mt-2 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] ring-1 ring-slate-200">
-        {imgState === "loading" && <div className="absolute inset-0 flex flex-col items-center justify-center text-[11px] text-slate-400"><div className="mb-2 h-6 w-6 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />Loading satellite picture...</div>}
-        {imgState === "error" && <div className="flex flex-col items-center text-[11px] text-slate-400"><ImageOff className="mb-1 h-6 w-6" />Picture not available</div>}
+        {imgState === "loading" && <div className="absolute inset-0 flex flex-col items-center justify-center text-[11px] text-slate-400"><div className="mb-2 h-6 w-6 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />{tx("Loading satellite picture...")}</div>}
+        {imgState === "error" && <div className="flex flex-col items-center text-[11px] text-slate-400"><ImageOff className="mb-1 h-6 w-6" />{tx("Picture not available")}</div>}
         {/* eslint-disable-next-line @next/next/no-img-element -- PNG made on the fly by our API, not a static asset */}
         <img src={src} alt={`Measured NDVI of the zone, ${p.start} to ${p.end}`} loading="lazy" decoding="async"
           onLoad={() => setImgState("ok")} onError={() => setImgState("error")}
@@ -506,13 +533,13 @@ function PeriodCard({ label, p, zoneId, cloudPct }: { label: string; p: PeriodEv
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
-        <dt className="text-slate-500">Median NDVI</dt><dd className="text-right font-bold tabular-nums text-slate-800">{fmtNum(p.median_ndvi)}</dd>
+        <dt className="text-slate-500">{tx("Median NDVI")}</dt><dd className="text-right font-bold tabular-nums text-slate-800">{fmtNum(p.median_ndvi)}</dd>
         <dt className="text-slate-500">Range (10th–90th)</dt><dd className="text-right tabular-nums text-slate-700">{fmtNum(p.p10_ndvi, 2)} – {fmtNum(p.p90_ndvi, 2)}</dd>
-        <dt className="text-slate-500">Average NDVI</dt><dd className="text-right tabular-nums text-slate-700">{fmtNum(p.mean_ndvi)}</dd>
-        <dt className="text-slate-500">Green share</dt><dd className="text-right tabular-nums text-slate-700">{p.vegetated_pct.toFixed(1)}%</dd>
-        <dt className="text-slate-500">Images used</dt><dd className="text-right tabular-nums text-slate-700">{p.scene_count ?? "?"}{p.image_dates != null ? ` (${p.image_dates} days)` : ""}</dd>
-        <dt className="text-slate-500">Zone covered</dt><dd className="text-right tabular-nums text-slate-700">{p.measured_area_pct != null ? `${p.measured_area_pct.toFixed(0)}%` : "?"}</dd>
-        <dt className="text-slate-500">Pixels measured</dt><dd className="text-right tabular-nums text-slate-700">{p.pixels_clear.toLocaleString("en-IN")} (~{p.pixel_size_m} m)</dd>
+        <dt className="text-slate-500">{tx("Average NDVI")}</dt><dd className="text-right tabular-nums text-slate-700">{fmtNum(p.mean_ndvi)}</dd>
+        <dt className="text-slate-500">{tx("Green share")}</dt><dd className="text-right tabular-nums text-slate-700">{p.vegetated_pct.toFixed(1)}%</dd>
+        <dt className="text-slate-500">{tx("Images used")}</dt><dd className="text-right tabular-nums text-slate-700">{p.scene_count ?? "?"}{p.image_dates != null ? ` (${p.image_dates} days)` : ""}</dd>
+        <dt className="text-slate-500">{tx("Zone covered")}</dt><dd className="text-right tabular-nums text-slate-700">{p.measured_area_pct != null ? `${p.measured_area_pct.toFixed(0)}%` : "?"}</dd>
+        <dt className="text-slate-500">{tx("Pixels measured")}</dt><dd className="text-right tabular-nums text-slate-700">{p.pixels_clear.toLocaleString("en-IN")} (~{p.pixel_size_m} m)</dd>
       </dl>
 
       <a href={p.browser_url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline">

@@ -21,7 +21,7 @@ function readable(hex: string, amount = 0.35) {
 
 /** Card with the exact model score of one 0.5 degree grid cell (hover preview or pinned on click). */
 export default function RiskCellCard({ lat, lon, risk, pinned, onClose, onCheck }: Props) {
-  const { lang } = useLang();
+  const { lang, tx } = useLang();
   const band = riskBand(risk);
   const label = lang === "hi" ? band.labelHi : band.label;
 
@@ -31,7 +31,7 @@ export default function RiskCellCard({ lat, lon, risk, pinned, onClose, onCheck 
       <div className="px-3.5 pb-3 pt-2.5">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Fire risk</p>
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">{tx("Fire risk")}</p>
             <p className="mt-0.5 flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: readable(band.color) }}>
               <span className="h-2 w-2 rounded-full" style={{ background: band.color, boxShadow: `0 0 0 3px ${band.color}33` }} />
               {label}
@@ -69,11 +69,11 @@ export default function RiskCellCard({ lat, lon, risk, pinned, onClose, onCheck 
               onClick={onCheck}
               className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white/10 px-2 py-1.5 text-[11.5px] font-semibold text-white ring-1 ring-white/15 transition-colors hover:bg-white/20"
             >
-              <Crosshair className="h-3.5 w-3.5" /> Live check at this spot
+              <Crosshair className="h-3.5 w-3.5" /> {tx("Live check at this spot")}
             </button>
           )
         ) : (
-          <p className="mt-1.5 text-[10px] text-slate-500">Click for details</p>
+          <p className="mt-1.5 text-[10px] text-slate-400">{tx("Click for details")}</p>
         )}
       </div>
     </div>

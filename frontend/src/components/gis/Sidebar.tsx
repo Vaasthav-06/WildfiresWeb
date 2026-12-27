@@ -1,6 +1,8 @@
 "use client";
 
 import { Flame, Layers, Map as MapIcon, ShieldCheck } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 import {
   BASEMAPS, LAYERS,
   type Basemap, type FenceRegion, type HistoryIndex, type LayerKey, type RegionLive,
@@ -21,10 +23,11 @@ interface Props {
 }
 
 function Section({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+  const { tx } = useLang();
   return (
     <section className="border-b border-slate-200 px-4 py-3.5">
       <h2 className="mb-2.5 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
-        <Icon className="h-3.5 w-3.5" /> {title}
+        <Icon className="h-3.5 w-3.5" /> {tx(title)}
       </h2>
       {children}
     </section>
@@ -32,13 +35,15 @@ function Section({ title, icon: Icon, children }: { title: string; icon: React.E
 }
 
 export default function Sidebar(p: Props) {
+  const { tx } = useLang();
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white">
       <div className="border-b border-slate-200 px-4 py-4">
-        <h1 className="text-[16px] font-bold tracking-tight text-slate-900">Reserve Fire Alerts</h1>
+        <h1 className="text-[16px] font-bold tracking-tight text-slate-900">{tx("Reserve Fire Alerts")}</h1>
         <p className="mt-0.5 text-[12px] leading-snug text-slate-500">
           Real park borders, a {p.regions[0]?.ring_km ?? 5} km watch ring and live NASA fire detections.
         </p>
+        <EnglishNote className="mt-1" />
       </div>
 
       <Section title="Monitored areas" icon={ShieldCheck}>
@@ -97,7 +102,7 @@ export default function Sidebar(p: Props) {
                 p.basemap === b ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
               }`}
             >
-              {BASEMAPS[b].label}
+              {tx(BASEMAPS[b].label)}
             </button>
           ))}
         </div>
@@ -106,7 +111,7 @@ export default function Sidebar(p: Props) {
       <Section title="Layers" icon={Layers}>
         {(["Monitoring", "OpenStreetMap"] as const).map((group) => (
           <div key={group} className="mb-2 last:mb-0">
-            <p className="mb-1 text-[10.5px] font-semibold text-slate-400">{group}</p>
+            <p className="mb-1 text-[10.5px] font-semibold text-slate-500">{tx(group)}</p>
             {LAYERS.filter((l) => l.group === group).map((l) => {
               const n = p.counts[l.key];
               return (
@@ -121,7 +126,7 @@ export default function Sidebar(p: Props) {
                     className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-slate-300"
                     style={{ background: l.color }}
                   />
-                  <span className="flex-1 text-[12px] text-slate-700">{l.label}</span>
+                  <span className="flex-1 text-[12px] text-slate-700">{tx(l.label)}</span>
                   {n !== undefined && <span className="text-[11px] tabular-nums text-slate-400">{n.toLocaleString("en-IN")}</span>}
                 </label>
               );

@@ -17,7 +17,7 @@ export default function Navbar() {
     { href: "/monitoring", label: t("nav", "monitoring") },
     { href: "/deforestation", label: t("nav", "deforestation") },
     { href: "/encroachment", label: t("nav", "encroachment") },
-    { href: "/region-analysis", label: t("nav", "cnn") },
+    { href: "/forest-ops", label: t("nav", "reserveRisk") },
     { href: "/model-explanation", label: t("nav", "metrics") },
     { href: "/research", label: t("nav", "research") },
   ];
@@ -34,12 +34,13 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <div className="hidden lg:flex flex-1 items-center justify-center gap-1 overflow-x-auto">
+        <div className="hidden xl:flex flex-1 min-w-0 ml-4 items-center justify-center gap-0.5 2xl:gap-1 overflow-x-auto">
           {links.map((l) => (
             <Link
               key={l.href}
               href={l.href}
-              className={`relative shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
+              aria-current={path === l.href ? "page" : undefined}
+              className={`relative shrink-0 whitespace-nowrap rounded-lg px-2.5 2xl:px-3 py-1.5 text-[13px] font-medium transition-colors ${
                 path === l.href
                   ? "bg-blue-50 text-blue-700"
                   : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
@@ -50,7 +51,7 @@ export default function Navbar() {
           ))}
         </div>
 
-        <div className="ml-auto lg:ml-0 flex items-center gap-2">
+        <div className="ml-auto xl:ml-0 flex items-center gap-2">
           <button
             onClick={() => setLang(lang === "en" ? "hi" : "en")}
             className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-orange-50 hover:text-orange-600 transition-colors"
@@ -61,7 +62,7 @@ export default function Navbar() {
           </button>
           <button
             onClick={() => setOpen((o) => !o)}
-            className="lg:hidden rounded-lg p-2 text-slate-600 hover:bg-slate-50"
+            className="xl:hidden rounded-lg p-2 text-slate-600 hover:bg-slate-50"
             aria-label="Toggle menu"
             aria-expanded={open}
           >
@@ -70,12 +71,13 @@ export default function Navbar() {
         </div>
       </div>
       {open && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-2 flex flex-col">
+        <div className="xl:hidden border-t border-slate-200 bg-white px-4 py-2 flex flex-col">
           {links.map((l) => (
             <Link
               key={l.href}
               href={l.href}
               onClick={() => setOpen(false)}
+              aria-current={path === l.href ? "page" : undefined}
               className={`rounded-lg px-3 py-2.5 text-[14px] font-medium ${path === l.href ? "bg-blue-50 text-blue-700" : "text-slate-600"}`}
             >
               {l.label}

@@ -222,7 +222,7 @@ export default function GisMap(props: Props) {
       const m = L.circleMarker([d.lat, d.lon], {
         renderer, radius: r, color: "#fff", weight: 1.5, fillColor: d.status === "inside" ? "#DC2626" : "#F59E0B", fillOpacity: 0.95,
       });
-      m.bindTooltip(`<b>Fire ${escapeHtml(d.id)}</b><br>${d.status === "inside" ? "Inside fence" : `${d.distance_km} km outside`}`, { className: "gis-tip", direction: "top", offset: [0, -r] });
+      m.bindTooltip(`<b>Fire ${escapeHtml(d.id)}</b><br>${d.status === "inside" ? "Inside fence" : `${escapeHtml(d.distance_km)} km outside`}`, { className: "gis-tip", direction: "top", offset: [0, -r] });
       m.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stopPropagation(e); cb.current.onSelect({ kind: "fire", d }); });
       m.addTo(group);
     }

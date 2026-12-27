@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Crosshair, FileDown, Square, Trees, X } from "lucide-react";
 import { api } from "@/lib/constants";
 import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 import { useAreaAnalysis, useVegetationZones } from "@/hooks/useDeforestation";
 import ZoneList from "@/components/deforestation/ZoneList";
 import DetailPanel, { type PanelData } from "@/components/deforestation/DetailPanel";
@@ -23,7 +24,7 @@ function zonePanel(z: Zone, method: PanelData["method"], lang: string): PanelDat
   return {
     title: z.name,
     subtitle: [z.state, z.area_ha ? fmtArea(z.area_ha) : null].filter(Boolean).join(" · "),
-    tags: [z.official_boundary ? "Official boundary (OpenStreetMap)" : "Approximate boundary", `${z.summary.years_measured} seasons measured`],
+    tags: [z.official_boundary ? "OpenStreetMap outline" : "Approximate boundary", `${z.summary.years_measured} seasons measured`],
     yearly: z.yearly,
     summary: z.summary,
     method,
@@ -57,7 +58,7 @@ function areaPanel(a: AreaResult): PanelData {
 }
 
 export default function DeforestationPage() {
-  const { lang, t } = useLang();
+  const { lang, t, tx } = useLang();
   const zonesQ = useVegetationZones();
   const areaM = useAreaAnalysis();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -92,9 +93,9 @@ export default function DeforestationPage() {
   if (selectedZone && zonesQ.data) {
     panel = <DetailPanel state="ready" data={zonePanel(selectedZone, zonesQ.data.method, lang)} onClose={closePanel} />;
   } else if (area) {
-    if (areaM.isPending) panel = <DetailPanel state="loading" title="Drawn area" onClose={closePanel} />;
+    if (areaM.isPending) panel = <DetailPanel state="loading" title={tx("Drawn area")} onClose={closePanel} />;
     else if (areaM.isError)
-      panel = <DetailPanel state="error" title="Drawn area" message={areaM.error.message} onRetry={() => measureArea(area)} onClose={closePanel} />;
+      panel = <DetailPanel state="error" title={tx("Drawn area")} message={tx(areaM.error.message)} onRetry={() => measureArea(area)} onClose={closePanel} />;
     else if (areaM.data) panel = <DetailPanel state="ready" data={areaPanel(areaM.data)} onClose={closePanel} />;
   }
 
@@ -118,6 +119,7 @@ export default function DeforestationPage() {
           <div>
             <h1 className="text-[14.5px] font-bold leading-tight text-slate-900">{t("deforestation", "title")}</h1>
             <p className="hidden text-[11.5px] text-slate-500 md:block">{t("deforestation", "subtitle")}</p>
+            <EnglishNote />
           </div>
         </div>
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-white/95 p-1.5 shadow-xl shadow-slate-900/10 ring-1 ring-slate-200/80 backdrop-blur">
@@ -131,7 +133,7 @@ export default function DeforestationPage() {
           </button>
           {area && !drawMode && (
             <button onClick={closePanel} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-semibold text-slate-600 hover:bg-slate-100">
-              <X className="h-4 w-4" /> Clear
+              <X className="h-4 w-4" /> {tx("Clear")}
             </button>
           )}
           <a
@@ -156,7 +158,7 @@ export default function DeforestationPage() {
       {drawMode && (
         <div role="status" className="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-xl bg-blue-600 px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-xl animate-in fade-in">
           <Crosshair className="-mt-0.5 mr-1.5 inline h-4 w-4" />
-          Drag on the map to draw a rectangle (1–10,000 km²). Press Esc to cancel.
+          {tx("Drag on the map to draw a rectangle (1–10,000 km²). Press Esc to cancel.")}
         </div>
       )}
 

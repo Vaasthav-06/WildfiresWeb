@@ -15,8 +15,13 @@ export async function fetchJson<T = unknown>(
   const { timeoutMs = 15000, ...rest } = init;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  // Stops at the timeout, and also when the caller cancels (for example because the visitor left the page).
+  const cancelled = () => rest.signal?.aborted ?? false;
+  const onCancel = () => ctrl.abort();
+  if (cancelled()) ctrl.abort();
+  rest.signal?.addEventListener("abort", onCancel);
   try {
-    const res = await fetch(url, { ...rest, signal: rest.signal ?? ctrl.signal });
+    const res = await fetch(url, { ...rest, signal: ctrl.signal });
     if (!res.ok) {
       let detail = res.statusText;
       try {
@@ -27,10 +32,11 @@ export async function fetchJson<T = unknown>(
     }
     return (await res.json()) as T;
   } catch (e) {
-    if (e instanceof ApiError) throw e;
+    if (e instanceof ApiError || cancelled()) throw e;
     if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("Request timed out", 408);
     throw new ApiError("Cannot reach the server", 0);
   } finally {
     clearTimeout(timer);
+    rest.signal?.removeEventListener("abort", onCancel);
   }
 }

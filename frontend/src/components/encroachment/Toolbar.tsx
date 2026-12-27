@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Loader2, ScanSearch } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import type { Region } from "@/lib/encroachment";
 
 interface Props {
@@ -20,13 +21,14 @@ const SELECT =
 
 /** Reserve and comparison years. */
 export default function Toolbar({ regions, region, before, after, status, busy, onRegion, onBefore, onAfter }: Props) {
+  const { tx } = useLang();
   const years = region?.years ?? [];
   const label = (y: (typeof years)[number]) => `${y.year}${y.complete_year ? "" : " (part year)"}`;
   return (
     <div className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-white/95 px-4 py-2.5 shadow-xl shadow-slate-900/15 ring-1 ring-slate-200/80 backdrop-blur">
       <div className="flex items-center gap-2">
         <ScanSearch className="h-5 w-5 text-orange-600" />
-        <h1 className="text-[14.5px] font-bold text-slate-900">Land Cover Change</h1>
+        <h1 className="text-[14.5px] font-bold text-slate-900">{tx("Land Cover Change")}</h1>
       </div>
       <span className="hidden h-6 w-px bg-slate-200 sm:block" />
       <label className="sr-only" htmlFor="enc-region">Reserve</label>
@@ -52,7 +54,7 @@ export default function Toolbar({ regions, region, before, after, status, busy, 
       </div>
       <span className="flex items-center gap-1.5 text-[12px] text-slate-500" role="status">
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />}
-        {status}
+        {tx(status)}
       </span>
     </div>
   );

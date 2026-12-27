@@ -3,8 +3,8 @@
  * requests per IP, and the shared host often hits that limit), the browser asks Open-Meteo itself
  * and repeats the call with those readings.
  */
-export async function fetchWithLiveWeather(url: string, lat: number, lon: number): Promise<Response> {
-  const res = await fetch(url);
+export async function fetchWithLiveWeather(url: string, lat: number, lon: number, signal?: AbortSignal): Promise<Response> {
+  const res = await fetch(url, { signal });
   if (res.status !== 503) return res;
   try {
     const om = await fetch(
@@ -17,7 +17,7 @@ export async function fetchWithLiveWeather(url: string, lat: number, lon: number
     const values = [c.temperature_2m, c.relative_humidity_2m, c.wind_speed_10m];
     if (values.some((v) => typeof v !== "number")) return res;
     const q = new URLSearchParams({ temperature: String(values[0]), humidity: String(values[1]), wind: String(values[2]) });
-    return await fetch(`${url}${url.includes("?") ? "&" : "?"}${q}`);
+    return await fetch(`${url}${url.includes("?") ? "&" : "?"}${q}`, { signal });
   } catch {
     return res;
   }

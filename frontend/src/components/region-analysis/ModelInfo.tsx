@@ -1,39 +1,25 @@
 "use client";
 
-import { m as motion } from "framer-motion";
-import { Cpu, Zap } from "lucide-react";
+import Link from "next/link";
+import { Cpu } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
+import { fmtIST } from "@/lib/geofence";
 import type { RegionAnalysisResponse } from "@/lib/regionTypes";
+import { DarkCard } from "./DarkCard";
 
-export default function ModelInfo({ model }: { model: RegionAnalysisResponse["model"] }) {
+export default function ModelInfo({ model, updated }: { model: RegionAnalysisResponse["model"]; updated: string }) {
+  const { tx } = useLang();
+  const rows = [[tx("Model"), model.name], ["Inputs", String(model.feature_count)], [tx("Updated"), fmtIST(updated)]];
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.15 }}
-      className="rounded-xl bg-white ring-1 ring-slate-200/60 p-4"
-    >
-      <div className="flex items-center gap-2 mb-3">
-        <Cpu className="h-3.5 w-3.5 text-blue-600" />
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Model Info</p>
-      </div>
-      <div className="space-y-2">
-        <div className="flex justify-between">
-          <span className="text-[12px] text-slate-500">Algorithm</span>
-          <span className="text-[12px] font-semibold text-slate-700">{model.name}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-[12px] text-slate-500">Type</span>
-          <span className="text-[12px] font-semibold text-slate-700">{model.type}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-[12px] text-slate-500">Features</span>
-          <span className="text-[12px] font-semibold text-slate-700">{model.feature_count}</span>
-        </div>
-        <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
-          <Zap className="h-3 w-3 text-amber-500" />
-          <span className="text-[11px] text-slate-400">Inference &lt; 100ms</span>
-        </div>
-      </div>
-    </motion.div>
+    <DarkCard title={tx("Model")} icon={Cpu}>
+      <dl className="space-y-1.5 text-[12px]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3"><dt className="text-slate-400">{k}</dt><dd className="text-right font-medium text-slate-100">{v}</dd></div>
+        ))}
+      </dl>
+      <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
+        This is the live map model, not the main model of the research paper. See <Link href="/model-explanation" className="underline decoration-slate-500 underline-offset-2 hover:text-slate-200">Model Metrics</Link>.
+      </p>
+    </DarkCard>
   );
 }

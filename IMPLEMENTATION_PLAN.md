@@ -2,7 +2,7 @@
 
 Approved 16 Dec 2026. Issue IDs (C1, H3, ...) refer to `PRODUCTION_AUDIT.md`.
 
-**Status (16 Dec 2026):** steps 1-6 implemented and tested locally (see `TEST_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`). Step 7 done only for `/api/v1/firms` (3x faster); font and layout items left. Step 8 (removing unused code) waits for approval. Next.js upgraded 16.2.10 -> 16.5.2 (security, owner-approved). Nothing pushed or deployed.
+**Status (16 Dec 2026):** steps 1-6 implemented and tested locally (see `TEST_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`). Step 7 done: `/api/v1/firms` 3x faster, self-hosted font, menu and phone layout fixes (the doubled heatmap request no longer occurs). Step 8 (removing unused code) waits for approval. Next.js upgraded 16.2.10 -> 16.5.2 (security, owner-approved). Nothing pushed or deployed.
 
 ## 0. Main rule: one codebase, two modes (owner instruction)
 Every change keeps the **current site working exactly as today** (Vercel frontend + Render backend + Neon database). The institute server is turned on **only by changing settings** (environment variables and its own deploy files), not by editing code on deployment day.

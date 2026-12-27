@@ -11,7 +11,7 @@ export default function TopBar() {
   const setOn = useAppStore((s) => s.setPredictionMode);
 
   return (
-    <div className="absolute right-4 top-4 z-30">
+    <div className="absolute right-4 top-[68px] z-30 md:top-4">
       <button
         onClick={() => setOn(!on)}
         aria-pressed={on}

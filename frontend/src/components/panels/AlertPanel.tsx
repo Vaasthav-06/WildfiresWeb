@@ -23,7 +23,8 @@ function confColor(c: string) { return c === "h" ? "text-red-600" : c === "n" ? 
 function confBg(c: string) { return c === "h" ? "bg-red-50 ring-red-200" : c === "n" ? "bg-orange-50 ring-orange-200" : "bg-amber-50 ring-amber-200"; }
 
 export default function AlertPanel() {
-  const { data: alerts, isLoading } = useAlerts();
+  const { data: alertList, isLoading } = useAlerts();
+  const alerts = alertList?.alerts;
   const { data: summary } = useAlertSummary();
   const [open, setOpen] = useState(false);
   const [hasNew, setHasNew] = useState(false);

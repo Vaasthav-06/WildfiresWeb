@@ -17,7 +17,8 @@ from backend.middleware.rate_limit import rate_limit
 from backend.services.database import query, query_strict, execute, DatabaseUnavailable
 from backend.services.satellite_provider import (
     get_provider, SatelliteScanResult, DATA_SOURCE_PREFIX, DATA_SOURCE, season_dates, validate_period,
-    EARLIEST_DATE, MAX_PERIOD_DAYS, CLOUD_FILTER_PCT, SatelliteBudgetExceeded, budget, _scan_slots,
+    EARLIEST_DATE, MAX_PERIOD_DAYS, CLOUD_FILTER_PCT, SatelliteBudgetExceeded, SatelliteBusy,
+    SatelliteServiceError, ZoneNotFound, budget, scan_slot,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,16 +110,18 @@ def run_scan(req: ScanRequest):
     if not provider.is_available():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Cannot log in to the Copernicus satellite service. Check the Sentinel Hub keys.")
-    slots = _scan_slots()
-    if not slots.acquire(timeout=90):
+    try:
+        with scan_slot():
+            result = provider.analyze_periods(req.zone_id, before, after, data_source=source)
+    except SatelliteBusy:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "The server is busy with other satellite measurements. Try again in a minute.")
-    try:
-        result = provider.analyze_periods(req.zone_id, before, after, data_source=source)
-    except SatelliteBudgetExceeded as e:
+    except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
-    finally:
-        slots.release()
+    except DatabaseUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Database unavailable")
+    except ZoneNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Zone not found")
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail="No clear Sentinel-2 images were found for one of the periods (too cloudy or no "
@@ -140,7 +143,7 @@ def ndvi_image(zone_id: int, start: date, end: date):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
     try:
         png = get_provider().ndvi_image(json.loads(rows[0]["geojson"]), start, end)
-    except SatelliteBudgetExceeded as e:
+    except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     if png is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No satellite picture for this period")
@@ -165,7 +168,7 @@ def _run_scan_all(job_id: str, before_year: int, after_year: int) -> None:
             with _scan_jobs_lock:
                 _scan_jobs[job_id]["progress"] = {"done": i, "total": len(zones)}
         outcome = {"status": "done", "result": {"scanned": len(zones), "results": results, "provider": provider.get_source_name()}}
-    except SatelliteBudgetExceeded as e:
+    except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
         outcome = {"status": "failed", "error": str(e)}
     except Exception as e:
         logger.error(f"scan-all job {job_id} failed: {e}")
@@ -239,9 +242,6 @@ def export_csv(zone_id: int | None = None):
         rows = _strict("SELECT * FROM monitoring_scans WHERE data_source LIKE %s ORDER BY created_at DESC LIMIT 100",
                        (DATA_SOURCE_PREFIX + "%",))
 
-    if not rows:
-        return "No data"
-
     cols = ["id", "zone_id", "before_year", "after_year", "before_ndvi", "after_ndvi", "ndvi_change",
             "severity", "confidence", "affected_area_ha", "data_source", "created_at"]
     buf = io.StringIO()
@@ -287,7 +287,7 @@ def detect_encroachment(zone_id: int, before_year: int = 2019, after_year: int =
     provider = get_provider()
     try:
         result = provider.analyze_zone(zone_id, before_year, after_year)
-    except SatelliteBudgetExceeded as e:
+    except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     if not result:
         raise HTTPException(status_code=404, detail="No data for this zone")

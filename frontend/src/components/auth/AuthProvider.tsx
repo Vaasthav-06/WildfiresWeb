@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { api } from "@/lib/constants";
 
 interface User {
@@ -42,23 +42,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  /** Swap the saved refresh token for new tokens; returns the new access token or null. */
-  const refreshTokens = useCallback(async (): Promise<string | null> => {
+  /** Swap the saved refresh token for new tokens. "rejected" = sign in again; "offline" = try later. */
+  const refreshTokens = useCallback(async (): Promise<"ok" | "rejected" | "offline"> => {
     const refresh = localStorage.getItem("wf_refresh");
-    if (!refresh) return null;
+    if (!refresh) return "rejected";
     try {
       const r = await fetch(api("/api/v1/auth/refresh"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh_token: refresh }),
       });
-      if (!r.ok) return null;
+      if (!r.ok) return r.status === 401 || r.status === 422 ? "rejected" : "offline";
       const data = await r.json();
       storeTokens(data.access_token, data.refresh_token);
       setUser(data.user);
-      return data.access_token as string;
+      return "ok";
     } catch {
-      return null;
+      return "offline";
     }
   }, [storeTokens]);
 
@@ -73,8 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const r = await fetch(api("/api/v1/auth/me"), { headers: { Authorization: `Bearer ${saved}` } });
         if (r.ok) setUser(await r.json());
-        else if (r.status === 401 && (await refreshTokens())) { /* user set by refreshTokens */ }
-        else if (r.status === 401) clearTokens();
+        else if (r.status === 401 && (await refreshTokens()) === "rejected") clearTokens();
       } catch {
         /* server unreachable: keep the saved tokens, try again on the next visit */
       } finally {
@@ -86,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Access tokens last 15 minutes: renew every 12 minutes while signed in.
   useEffect(() => {
     if (!user) return;
-    const id = setInterval(() => { refreshTokens().then((t) => { if (!t) clearTokens(); }); }, 12 * 60 * 1000);
+    const id = setInterval(() => { refreshTokens().then((r) => { if (r === "rejected") clearTokens(); }); }, 12 * 60 * 1000);
     return () => clearInterval(id);
   }, [user, refreshTokens, clearTokens]);
 
@@ -116,22 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [token]
   );
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isLoading,
-        login,
-        logout,
-        isAuthenticated: !!user,
-        hasRole,
-        getHeaders,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, token, isLoading, login, logout, isAuthenticated: !!user, hasRole, getHeaders }),
+    [user, token, isLoading, login, logout, hasRole, getHeaders],
   );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

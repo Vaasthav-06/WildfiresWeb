@@ -32,6 +32,7 @@ class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         out = {"time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
                "level": record.levelname, "logger": record.name, "message": record.getMessage()}
+        out.update(getattr(record, "fields", {}))
         if record.exc_info:
             out["exception"] = self.formatException(record.exc_info)
         return json.dumps(out, ensure_ascii=False)
@@ -41,7 +42,12 @@ logging.basicConfig(level=logging.INFO)
 if settings.LOG_FORMAT == "json":
     for _h in logging.getLogger().handlers:
         _h.setFormatter(_JsonFormatter())
+    for _name in ("uvicorn", "uvicorn.error"):
+        logging.getLogger(_name).handlers.clear()
+        logging.getLogger(_name).propagate = True
+    logging.getLogger("uvicorn.access").disabled = True  # replaced by the "request" lines below
 logger = logging.getLogger(__name__)
+access_logger = logging.getLogger("wildfire.request")
 
 _STARTED_AT = time.time()
 
@@ -80,12 +86,11 @@ async def lifespan(app: FastAPI):
             from backend.services.encroachment import warm_cache
             warm_cache()
 
-        _start_thread("Encroachment warm-up", _warm_encroachment)
+        if settings.ENCROACHMENT_WARMUP:
+            _start_thread("Encroachment warm-up", _warm_encroachment)
         start_heatmap_worker()
         if os.environ.get("FIRMS_API_KEY"):
             start_firms_worker()
-            from backend.services.geo_fence import start_geo_fence_worker
-            start_geo_fence_worker()
 
             def _warm_geofence():  # fences + first NASA FIRMS download, so the GIS page opens fast
                 from backend.services.geofence_live import live_fires
@@ -96,6 +101,8 @@ async def lifespan(app: FastAPI):
         logger.info("Background workers are off (RUN_BACKGROUND_WORKERS=0)")
 
     yield
+    from backend.services.database import close_pool
+    close_pool()
 
 
 app = FastAPI(
@@ -119,7 +126,15 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    started = time.perf_counter()
     response = await call_next(request)
+    ms = round((time.perf_counter() - started) * 1000)
+    # Path only, never the query string or headers. Health checks are left out.
+    if settings.LOG_FORMAT == "json" and request.url.path not in ("/health", "/ready"):
+        access_logger.info("request", extra={"fields": {
+            "method": request.method, "path": request.url.path, "status": response.status_code, "ms": ms}})
+    elif ms >= settings.SLOW_REQUEST_MS:
+        access_logger.warning("slow request: %s %s %s in %s ms", request.method, request.url.path, response.status_code, ms)
     h = response.headers
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")

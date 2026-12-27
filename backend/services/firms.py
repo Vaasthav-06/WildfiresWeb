@@ -1,4 +1,4 @@
-"""NASA FIRMS fire detections over India for the last 24 hours (dashboard layer, alerts, PDF report).
+"""NASA FIRMS fire detections in mainland India for the last 24 hours (dashboard layer, alerts, PDF report).
 
 Built on the same download as the GIS page (services/geofence_live.py): four sensors (VIIRS NOAA-20,
 NOAA-21, Suomi NPP and MODIS) over the last 5 days, cached 15 minutes. The old feed asked one sensor
@@ -32,7 +32,7 @@ def get_firms() -> tuple[list[dict], str]:
         if _memo.get("key") == key:
             return _memo["out"], data["fetched_at"]
     cut = (minute - timedelta(hours=WINDOW_HOURS)).isoformat().replace("+00:00", "Z")
-    rows = sorted((r for r in data["rows"] if r["time_utc"] >= cut), key=lambda r: r["time_utc"], reverse=True)
+    rows = sorted((r for r in data["rows"] if r["in_india"] and r["time_utc"] >= cut), key=lambda r: r["time_utc"], reverse=True)
     out = [{
         "lat": r["lat"], "lon": r["lon"],
         "frp": r["frp_mw"] if r["frp_mw"] is not None else 0,  # kept numeric for older clients

@@ -2,6 +2,24 @@
 
 Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEMENTATION_PLAN.md`), the measurements (`TEST_REPORT.md`) and the server plan (`DEPLOYMENT_GUIDE.md`, `INFRASTRUCTURE_REQUIREMENTS.md`). Rule kept throughout: the current site (Vercel + Render + Neon) works unchanged by default; the institute server is switched on by settings only.
 
+## 0. Update of 27 Dec 2026 (read this first; the sections below are from 16 Dec)
+**Verdict: the software is ready to install on the institute server. The public launch is NOT READY** until the open points below are closed; none of them can be solved in the code.
+
+| Before the launch | Who |
+|---|---|
+| New keys: NASA FIRMS, Copernicus, Neon password, JWT secret | owner |
+| Server, subdomain, DNS; then the first real certificate and one check of all pages | institute IT |
+| Decisions: India map outline, non-commercial use of Open-Meteo, Esri map terms | institute |
+| Someone reads the Hindi labels (`frontend/src/lib/hindi.ts`) | owner |
+
+**Fixed in this round**
+- *Data:* Corbett and Simlipal were scored about 21-22 km outside the parks; fire counts "in India" included neighbouring countries; "All Zones Clear" was shown when NASA was down; old alerts stayed listed; service failures were called "too cloudy"; fixed weather rules were shown as the model's reasons; the vegetation report called too few years "stable".
+- *Reliability:* a hanging database or NASA server froze the whole site; now only the pages that need it say so.
+- *Pages:* Reserve Risk Analysis rebuilt (map click, water layer and labels work, Kukrail added); phone layout of the main map; admin page (delete asks first, real status, errors shown); main labels in Hindi.
+- *Server:* five faults that would have stopped or damaged the deployment (`TEST_REPORT.md` section 8). C4 (Docker never run) and H5 (CSP never tried) are closed.
+
+**Known limits:** one backend process; the heatmap depends on a personal GitHub repository and is hidden when older than 12 h; the chatbot and place search are switched off and on no page; long explanations are in English only; no uptime monitor yet.
+
 ## 1. Verdict
 | Target | Decision |
 |---|---|
@@ -17,9 +35,9 @@ Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEME
 | Performance | 10 | 7 | 9 | p95 4.3 s → 0.62 s at 100 users; 42 → 173 requests/s at 50 users; FIRMS 3× faster. Not measured on the server. |
 | Deployment configuration | 15 | 3 | 9 | server Dockerfiles, compose, Nginx, certificates, backups, move scripts, same-address API build. Never built or run. |
 | Monitoring and logs | 10 | 2 | 6 | `/ready`, JSON logs, log rotation, monitoring checklist. No uptime monitor set up yet. |
-| Testing | 10 | 2 | 6 | 24 backend tests, load tests, browser checks. No Docker, cross-browser or server tests. |
+| Testing | 10 | 2 | 7 | 27 backend tests (incl. FIRMS-missing, weather-blocked, zone shapes), load tests, restart test, XSS check, layout checks. No Docker, cross-browser or server tests. |
 | Documentation | 5 | 2 | 5 | audit, plan, deployment guide, requirements, test report, this report. |
-| **Total** | 100 | **41** | **77** | |
+| **Total** | 100 | **41** | **78** | |
 
 ## 3. Issue status (IDs from `PRODUCTION_AUDIT.md`)
 | ID | Status | Checked by |
@@ -40,7 +58,7 @@ Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEME
 | H9 leaked keys | **Open**: owner rotates keys (steps in `DEPLOYMENT_GUIDE.md` §G) | – |
 | H10 tooltip XSS | **Fixed** in 9 map components (unused `GeoFenceMap.tsx` unchanged) | browser: names still display |
 | M1 token types / silent logout | **Fixed** (type claim; frontend refreshes every 12 min) | API flow test; UI timer not observed |
-| M2 input checks | **Fixed** except zone GeoJSON shape (admin-only) | unit tests |
+| M2 input checks | **Fixed**, including zone outline shape (valid Polygon/MultiPolygon in degrees, max 50,000 points) | unit tests |
 | M3 workers in one process | **Fixed**: `RUN_BACKGROUND_WORKERS`, one process documented | – |
 | M4 risk labels differ | **Fixed** | unit test + browser (33.1% = Low) |
 | M5 repeated Sentinel logins | **Fixed** (5 min pause after a failed login) | code only |
@@ -51,9 +69,12 @@ Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEME
 | M10 memory unknown | **Measured** (see `INFRASTRUCTURE_REQUIREMENTS.md`); encroachment analysis peak still unmeasured | – |
 | M11 fixed risk_level endpoint | **Contained** (admin-only, not deleted) | unit test |
 | M12 wording | **Fixed** | – |
-| M13 no tests | **Partly** (24 backend tests; no frontend tests) | – |
+| M13 no tests | **Partly** (27 backend tests; no frontend test suite) | – |
 | M14 CORS | **Fixed** (only used methods/headers) | – |
-| L1 unused code, L2 hidden pages, L3 font, L4 layout nits | **Open** (deletion needs approval; note: `/forest-ops` *is* the Reserve Risk Analysis page, reached through `/region-analysis`) | – |
+| L1 unused code, L2 hidden pages | **Open** (deletion needs approval; note: `/forest-ops` *is* the Reserve Risk Analysis page, reached through `/region-analysis`) | – |
+| L3 Google Fonts | **Fixed**: Inter served by the site (next/font); 0 requests to Google per page (was 2) | browser check |
+| L4 layout and duplicate heatmap call | **Fixed**: menu button below 1280 px (links overflowed and hid under the logo at 1024 px); reserve info panels closed by default on phones; `/gis` layer box below the header on phones. Heatmap: 1 request per load (no longer doubled) | browser checks at 375/1024/1280 px |
+| New: NDVI Change page stayed broken after a server restart | **Fixed**: retries every 30 s and recovers without a reload | restart test |
 | L5 `ecdsa` advisory | note only | – |
 | L6 CSV quoting | **Fixed** | – |
 | New: Next.js 16.2.10 advisories | **Fixed**: upgraded to 16.5.2 | build, tsc, lint, `npm audit`, page check |

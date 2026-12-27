@@ -39,7 +39,12 @@ REGION_ORDER = ("corbett", "similipal", "jyotikuchi", "laisong", "kukrail")
 RING_KM = 5.0
 MAX_DAYS = 5  # FIRMS area API accepts 1..5 days
 CACHE_SECONDS = 15 * 60
-INDIA_BBOX = "68,6,98,38"
+INDIA_BBOX = "68,6,98,38"  # download box; it also covers parts of neighbouring countries
+OUTLINE = ROOT / "data" / "india_ne10m_mainland.geojson"  # mainland India, the same outline as the risk map
+FETCH_TIMEOUT = (5, 30)    # seconds to connect / to wait for data
+FIRST_WAIT_SECONDS = 8     # with nothing saved yet, a visitor waits at most this long for the first download
+RETRY_SECONDS = 60         # after a failed download, NASA is left alone for this long
+MAX_AGE_SECONDS = 24 * 3600  # an older copy is not shown as "live" any more
 
 SOURCES = {
     "VIIRS_NOAA20_NRT": "VIIRS · NOAA-20",
@@ -151,6 +156,23 @@ def fences_geojson() -> dict:
 
 # ---------- FIRMS ----------
 
+@lru_cache(maxsize=1)
+def _india():
+    from shapely import prepare
+    gj = json.loads(OUTLINE.read_text(encoding="utf-8"))
+    geom = unary_union([shape(f["geometry"]) for f in gj["features"]])
+    prepare(geom)
+    return geom
+
+
+def _mark_india(rows: list[dict]) -> None:
+    """Set in_india on every row (the download box also holds fires of neighbouring countries)."""
+    if rows:
+        inside = contains_xy(_india(), [r["lon"] for r in rows], [r["lat"] for r in rows])
+        for r, ok in zip(rows, inside):
+            r["in_india"] = bool(ok)
+
+
 _cache: dict = {"at": 0.0, "data": None}
 _cache_lock = threading.Lock()
 
@@ -173,7 +195,7 @@ def _confidence(raw: str, instrument: str) -> str:
 def _fetch_source(key: str, source: str) -> tuple[list[dict], str | None]:
     url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{source}/{INDIA_BBOX}/{MAX_DAYS}"
     try:
-        r = requests.get(url, timeout=45)
+        r = requests.get(url, timeout=FETCH_TIMEOUT)
         r.raise_for_status()
     except requests.RequestException as e:
         # never log the URL: it contains the key
@@ -212,7 +234,10 @@ def _fetch_all() -> dict:
         raise FirmsUnavailable("FIRMS_API_KEY is not set on the server")
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
         results = dict(zip(SOURCES, pool.map(lambda s: _fetch_source(key, s), SOURCES)))
-    sources = [{"id": s, "label": SOURCES[s], "ok": err is None, "detections_india": len(rows), "error": err}
+    for rows, _ in results.values():
+        _mark_india(rows)
+    sources = [{"id": s, "label": SOURCES[s], "ok": err is None,
+                "detections_india": sum(r["in_india"] for r in rows), "error": err}
                for s, (rows, err) in results.items()]
     if not any(s["ok"] for s in sources):
         raise FirmsUnavailable("NASA FIRMS could not be reached")
@@ -221,33 +246,60 @@ def _fetch_all() -> dict:
             "sources": sources, "rows": rows}
 
 
-_refreshing = threading.Event()
+_retry_at = 0.0                               # no new download before this time (after a failure)
+_download: threading.Event | None = None      # set when the running download has ended
+_download_started = 0.0
 
 
-def _refresh_in_background():
-    try:
-        data = _fetch_all()
-        with _cache_lock:
-            _cache.update(at=time.time(), data=data)
-    except Exception as e:  # keep serving the older copy; its fetched_at shows its age
-        logger.warning("FIRMS background refresh failed: %s", type(e).__name__)
-    finally:
-        _refreshing.clear()
+def _start_download() -> threading.Event:
+    """Start one download in the background, or return the one that is already running."""
+    global _download, _download_started
+    with _cache_lock:
+        if _download is not None and not _download.is_set():
+            return _download
+        done = _download = threading.Event()
+        _download_started = time.time()
+
+    def run():
+        global _retry_at
+        try:
+            data = _fetch_all()
+            with _cache_lock:
+                _cache.update(at=time.time(), data=data)
+            _retry_at = 0.0
+        except Exception as e:  # keep serving the older copy; its fetched_at shows its age
+            _retry_at = time.time() + RETRY_SECONDS
+            logger.warning("FIRMS download failed: %s", type(e).__name__)
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name="FIRMS download", daemon=True).start()
+    return done
 
 
 def _india_fires() -> dict:
-    """Latest India-wide FIRMS rows. After CACHE_SECONDS the old copy is still served while a
-    background refresh runs, so no visitor waits for NASA; only the very first call waits."""
+    """Latest FIRMS rows. After CACHE_SECONDS the old copy is still served while a download runs in the
+    background. With no usable copy, visitors wait only during the first FIRST_WAIT_SECONDS of the download
+    and get FirmsUnavailable after that, so a slow NASA server cannot hold up the rest of the site."""
+    if not _api_key():
+        raise FirmsUnavailable("FIRMS_API_KEY is not set on the server")
     with _cache_lock:
         data, age = _cache["data"], time.time() - _cache["at"]
-        if data is not None:
-            if age >= CACHE_SECONDS and not _refreshing.is_set():
-                _refreshing.set()
-                threading.Thread(target=_refresh_in_background, daemon=True).start()
-            return data
-        data = _fetch_all()
-        _cache.update(at=time.time(), data=data)
+    may_download = time.time() >= _retry_at
+    if data is not None and age < MAX_AGE_SECONDS:
+        if age >= CACHE_SECONDS and may_download:
+            _start_download()
         return data
+    if may_download:
+        failed_before = _retry_at > 0
+        done = _start_download()
+        if not failed_before:  # after a failure nobody waits again; the page asks once more by itself
+            done.wait(max(0.0, _download_started + FIRST_WAIT_SECONDS - time.time()))
+        with _cache_lock:
+            data, age = _cache["data"], time.time() - _cache["at"]
+        if data is not None and age < MAX_AGE_SECONDS:
+            return data
+    raise FirmsUnavailable("NASA FIRMS could not be reached")
 
 
 def _classify(rows: list[dict], region: dict) -> list[dict]:
@@ -275,11 +327,26 @@ def _classify(rows: list[dict], region: dict) -> list[dict]:
     return out
 
 
+_live_memo: dict[int, tuple[tuple, dict]] = {}
+
+
 def live_fires(days: int) -> dict:
-    """Fires inside each fence or within RING_KM of it, for the last `days` days (1..5)."""
+    """Fires inside each fence or within RING_KM of it, for the last `days` days (1..5).
+    Worked out once per download and minute, then reused for every visitor."""
     days = max(1, min(MAX_DAYS, int(days)))
     data = _india_fires()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    minute = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    key = (data["fetched_at"], minute)
+    memo = _live_memo.get(days)
+    if memo and memo[0] == key:
+        return memo[1]
+    out = _live_fires(days, data, minute)
+    _live_memo[days] = (key, out)
+    return out
+
+
+def _live_fires(days: int, data: dict, now: datetime) -> dict:
+    cutoff = now - timedelta(days=days)
     cut = cutoff.isoformat().replace("+00:00", "Z")
     rows = [r for r in data["rows"] if r["time_utc"] >= cut]
     detections, per_region = [], []
@@ -292,7 +359,7 @@ def live_fires(days: int) -> dict:
             "region_id": region["id"],
             "inside": len(inside), "ring": len(found) - len(inside),
             "high_confidence": sum(d["confidence"] == "high" for d in found),
-            "max_frp_mw": max((d["frp_mw"] or 0 for d in found), default=None) if found else None,
+            "max_frp_mw": max((d["frp_mw"] for d in found if d["frp_mw"] is not None), default=None),
             "latest_utc": found[0]["time_utc"] if found else None,
         })
     # stable ids, newest first
@@ -303,6 +370,6 @@ def live_fires(days: int) -> dict:
         "fetched_at": data["fetched_at"], "days": days, "since_utc": cut,
         "ring_km": RING_KM, "cache_minutes": CACHE_SECONDS // 60,
         "sources": data["sources"],
-        "india_total": len(rows),
+        "india_total": sum(r["in_india"] for r in rows),
         "regions": per_region, "detections": detections,
     }

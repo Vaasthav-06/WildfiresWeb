@@ -2,6 +2,7 @@
 
 import { Flame, Satellite } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
+import { useLang } from "@/components/auth/LanguageProvider";
 
 const OPTIONS = [
   { id: "risk", label: "Fire risk", hint: "Model fire risk colours on a dark map", Icon: Flame },
@@ -12,6 +13,7 @@ const OPTIONS = [
 export default function BaseMapSwitch() {
   const baseMap = useAppStore((s) => s.baseMap);
   const setBaseMap = useAppStore((s) => s.setBaseMap);
+  const { tx } = useLang();
 
   return (
     <div
@@ -33,7 +35,7 @@ export default function BaseMapSwitch() {
             }`}
           >
             <Icon className="h-3.5 w-3.5" />
-            {label}
+            {tx(label)}
           </button>
         );
       })}

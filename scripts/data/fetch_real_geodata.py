@@ -161,7 +161,9 @@ def main():
         info = {"name": cfg["name"], "state": cfg["state"], "official_boundary": official, "source": source,
                 "area_sq_km": area_sq_km(geom), "elevation_min_m": lo, "elevation_max_m": hi,
                 "fires": fire_stats(geom, fires),
-                "bounds": [round(v, 4) for v in geom.bounds]}
+                "bounds": [round(v, 4) for v in geom.bounds],
+                # The point the fire-risk model scores for this reserve: always inside the outline.
+                "score_point": [round(geom.representative_point().y, 3), round(geom.representative_point().x, 3)]}
         summary[rid] = info
         print("  ", {k: info[k] for k in ("area_sq_km", "elevation_min_m", "elevation_max_m", "fires")})
         props = {"id": rid, "name": cfg["name"], "state": cfg["state"], "area": f"{info['area_sq_km']} km²",

@@ -1,9 +1,38 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Role = Literal["admin", "analyst", "viewer"]
+MAX_ZONE_VERTICES = 50_000
+
+
+def check_zone_geojson(geojson: dict | None) -> dict | None:
+    """A zone outline must be a valid Polygon or MultiPolygon in longitude/latitude (EPSG:4326)."""
+    if geojson is None:
+        return None
+    from shapely.geometry import shape
+    from shapely.validation import explain_validity
+    if geojson.get("type") not in ("Polygon", "MultiPolygon"):
+        raise ValueError("geojson must be a Polygon or MultiPolygon geometry")
+    try:
+        geom = shape(geojson)
+    except Exception as e:
+        raise ValueError(f"geojson is not a readable geometry: {e}") from None
+    if geom.is_empty:
+        raise ValueError("geojson is empty")
+    minx, miny, maxx, maxy = geom.bounds
+    if not (-180 <= minx <= maxx <= 180 and -90 <= miny <= maxy <= 90):
+        raise ValueError("coordinates must be longitude, latitude in degrees (EPSG:4326)")
+    parts = list(getattr(geom, "geoms", [geom]))
+    vertices = sum(len(p.exterior.coords) + sum(len(i.coords) for i in p.interiors) for p in parts)
+    if vertices > MAX_ZONE_VERTICES:
+        raise ValueError(f"geojson has {vertices} points; simplify it to at most {MAX_ZONE_VERTICES}")
+    if not geom.is_valid:
+        raise ValueError(f"geojson is not a valid shape: {explain_validity(geom)}")
+    return geojson
+
+
 _EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
@@ -56,6 +85,11 @@ class ZoneCreate(BaseModel):
     area_ha: Optional[float] = Field(None, ge=0)
     metadata: dict = Field(default_factory=dict)
     geojson: Optional[dict] = None
+
+    @field_validator("geojson")
+    @classmethod
+    def _check_geojson(cls, v: dict | None) -> dict | None:
+        return check_zone_geojson(v)
 
 
 class ZoneUpdate(BaseModel):

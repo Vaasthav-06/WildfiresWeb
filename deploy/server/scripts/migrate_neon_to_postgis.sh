@@ -5,6 +5,7 @@
 # Usage (from WILDFIRE_WEB):
 #   NEON_DATABASE_URL=postgresql://...neon.tech/... APP_DB_PASSWORD=... deploy/server/scripts/migrate_neon_to_postgis.sh
 set -euo pipefail
+trap 'echo "STOPPED at line $LINENO: the move is NOT finished. Neon was not changed; keep DATABASE_URL as it is."' ERR
 : "${NEON_DATABASE_URL:?set NEON_DATABASE_URL (the current DATABASE_URL)}"
 : "${APP_DB_PASSWORD:?set APP_DB_PASSWORD for the wildfire_app role}"
 COMPOSE="docker compose -f deploy/server/docker-compose.yml --env-file deploy/server/.env.server --profile postgis"
@@ -12,16 +13,19 @@ read -r -p "Copy Neon into the local PostGIS database now? Type YES: " ok
 [ "$ok" = "YES" ] || { echo "Stopped."; exit 1; }
 
 $COMPOSE up -d db
-until $COMPOSE exec -T db pg_isready -q; do sleep 2; done
+# Ask over TCP: during its very first start PostgreSQL runs a short set-up server that answers only on the local
+# socket and is then stopped, which would cut the next commands off.
+until $COMPOSE exec -T db pg_isready -q -h 127.0.0.1 </dev/null; do sleep 2; done
 
 # PostGIS and a least-privilege role for the app (no superuser, no CREATE EXTENSION).
 $COMPOSE exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
 CREATE EXTENSION IF NOT EXISTS postgis;
 DO \$\$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wildfire_app') THEN
-    CREATE ROLE wildfire_app LOGIN PASSWORD '${APP_DB_PASSWORD}';
+    CREATE ROLE wildfire_app LOGIN;
   END IF;
 END \$\$;
+ALTER ROLE wildfire_app PASSWORD '${APP_DB_PASSWORD}';
 GRANT CONNECT ON DATABASE wildfire TO wildfire_app;
 GRANT USAGE, CREATE ON SCHEMA public TO wildfire_app;
 SQL
@@ -29,7 +33,7 @@ SQL
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p backups
 docker run --rm -e NEON_DATABASE_URL="$NEON_DATABASE_URL" -v "$PWD/backups:/backup" postgres:18-alpine \
-  sh -c "pg_dump --format=custom --no-owner --no-privileges --exclude-schema=neon* --dbname=\"\$NEON_DATABASE_URL\" --file=/backup/neon_$STAMP.dump"
+  sh -c "pg_dump --format=custom --schema=public --no-owner --no-privileges --dbname=\"\$NEON_DATABASE_URL\" --file=/backup/neon_$STAMP.dump"
 echo "Neon dump: backups/neon_$STAMP.dump"
 
 # Restore as the app role, so it owns the tables it uses.

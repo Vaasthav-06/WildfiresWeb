@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUp } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 
 function preprocess(md: string): string {
   return md
@@ -18,29 +21,77 @@ function headingClass(level: number): string {
   return "text-[20px] font-bold text-slate-800 mt-8 mb-4 scroll-mt-28";
 }
 
+/** The paper text. Kept separate so scrolling (which moves the contents marker) does not draw it again. */
+const PaperText = memo(function PaperText({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        h1: ({ children, ...props }) => {
+          const text = String(children);
+          const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          return <h1 id={id} className={headingClass(1)} {...props}>{children}</h1>;
+        },
+        h2: ({ children, ...props }) => {
+          const text = String(children);
+          const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          return <h2 id={id} className={headingClass(2)} {...props}>{children}</h2>;
+        },
+        h3: ({ children, ...props }) => {
+          const text = String(children);
+          const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          return <h3 id={id} className={headingClass(3)} {...props}>{children}</h3>;
+        },
+        p: ({ children }) => <p className="text-[18px] leading-[1.95] text-slate-700 mb-6 mt-3">{children}</p>,
+        li: ({ children }) => <li className="text-[18px] leading-[1.9] text-slate-700 mb-2.5">{children}</li>,
+        strong: ({ children }) => <strong className="font-bold text-slate-900">{children}</strong>,
+        ul: ({ children }) => <ul className="list-disc pl-10 space-y-1.5 my-5">{children}</ul>,
+        ol: ({ children }) => <ol className="list-decimal pl-10 space-y-1.5 my-5">{children}</ol>,
+        table: ({ children }) => (
+          <div className="overflow-x-auto my-8">
+            <table className="w-full border-collapse text-[15px]">{children}</table>
+          </div>
+        ),
+        thead: ({ children }) => <thead className="border-b-2 border-slate-300">{children}</thead>,
+        th: ({ children }) => <th className="bg-slate-50 px-5 py-3.5 text-left text-[14px] font-bold text-slate-600">{children}</th>,
+        td: ({ children }) => <td className="px-5 py-3.5 border-t border-slate-100 text-[15px] text-slate-700">{children}</td>,
+        tr: ({ children }) => <tr className="border-b border-slate-50">{children}</tr>,
+        hr: () => <hr className="my-20 border-slate-300" />,
+        blockquote: ({ children }) => <blockquote className="border-l-4 border-blue-400 bg-blue-50/50 px-6 py-4 rounded-r-lg not-italic my-10">{children}</blockquote>,
+        code: ({ children }) => <code className="bg-slate-100 px-2 py-0.5 rounded text-[15px] font-normal text-slate-700">{children}</code>,
+        a: ({ children, href }) => <a href={href} className="text-blue-600 font-medium hover:underline">{children}</a>,
+      }}
+    >
+      {content}
+    </ReactMarkdown>
+  );
+});
+
 export default function ResearchPage() {
-  const [content, setContent] = useState("");
-  const [headings, setHeadings] = useState<{ id: string; text: string; level: number }[]>([]);
+  const { tx } = useLang();
+  const paper = useQuery({
+    queryKey: ["research-paper"],
+    queryFn: async ({ signal }) => {
+      const r = await fetch("/research.md", { signal });
+      if (!r.ok) throw new Error(String(r.status));
+      return preprocess(await r.text());
+    },
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const content = paper.data ?? "";
+  const headings = useMemo(() => (content.match(/^#{1,4}\s+.+$/gm) ?? []).map((line) => {
+    const text = line.replace(/^#+\s*/, "");
+    return { id: text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), text, level: line.match(/^#+/)![0].length };
+  }), [content]);
   const [activeId, setActiveId] = useState("");
   const [showScroll, setShowScroll] = useState(false);
 
   useEffect(() => {
-    fetch("/research.md").then((r) => r.text()).then((t) => {
-      const processed = preprocess(t);
-      setContent(processed);
-      const hs = processed.match(/^#{1,4}\s+.+$/gm) || [];
-      setHeadings(hs.map((line) => {
-        const lvl = (line.match(/^#+/) || [""])[0].length;
-        const txt = line.replace(/^#+\s*/, "");
-        const id = txt.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-        return { id, text: txt, level: lvl };
-      }));
-    });
     const onScroll = () => {
       setShowScroll(window.scrollY > 600);
-      const hs = document.querySelectorAll("h1, h2, h3");
       let cur = "";
-      hs.forEach((el) => { if (el.getBoundingClientRect().top < 160) cur = el.id; });
+      document.querySelectorAll("main h1, main h2, main h3").forEach((el) => { if (el.getBoundingClientRect().top < 160) cur = el.id; });
       setActiveId(cur);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -51,11 +102,11 @@ export default function ResearchPage() {
 
   return (
     <div className="min-h-screen bg-white">
-      <div className="mx-auto flex max-w-7xl gap-12 px-8">
+      <div className="mx-auto flex max-w-7xl gap-12 px-5 md:px-8">
         {/* Table of Contents Sidebar */}
         <aside className="hidden w-56 shrink-0 lg:block">
           <div className="sticky top-24 pt-16">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 mb-4">Contents</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 mb-4">{tx("Contents")}</p>
             <nav className="space-y-0 border-l-2 border-slate-100 pl-3">
               {tocHeadings.map((h) => (
                 <a
@@ -87,48 +138,15 @@ export default function ResearchPage() {
               <p className="mt-6 font-sans text-[14px] text-slate-500">
                 1,833,154 grid-cell-days &middot; mainland India &middot; 2018–2025 &middot; six models &middot; main model: Forward Stack
               </p>
+              <EnglishNote className="mt-2 font-sans" />
             </div>
 
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                h1: ({ children, ...props }) => {
-                  const text = String(children);
-                  const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                  return <h1 id={id} className={headingClass(1)} {...props}>{children}</h1>;
-                },
-                h2: ({ children, ...props }) => {
-                  const text = String(children);
-                  const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                  return <h2 id={id} className={headingClass(2)} {...props}>{children}</h2>;
-                },
-                h3: ({ children, ...props }) => {
-                  const text = String(children);
-                  const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                  return <h3 id={id} className={headingClass(3)} {...props}>{children}</h3>;
-                },
-                p: ({ children }) => <p className="text-[18px] leading-[1.95] text-slate-700 mb-6 mt-3">{children}</p>,
-                li: ({ children }) => <li className="text-[18px] leading-[1.9] text-slate-700 mb-2.5">{children}</li>,
-                strong: ({ children }) => <strong className="font-bold text-slate-900">{children}</strong>,
-                ul: ({ children }) => <ul className="list-disc pl-10 space-y-1.5 my-5">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal pl-10 space-y-1.5 my-5">{children}</ol>,
-                table: ({ children }) => (
-                  <div className="overflow-x-auto my-8">
-                    <table className="w-full border-collapse text-[15px]">{children}</table>
-                  </div>
-                ),
-                thead: ({ children }) => <thead className="border-b-2 border-slate-300">{children}</thead>,
-                th: ({ children }) => <th className="bg-slate-50 px-5 py-3.5 text-left text-[14px] font-bold text-slate-600">{children}</th>,
-                td: ({ children }) => <td className="px-5 py-3.5 border-t border-slate-100 text-[15px] text-slate-700">{children}</td>,
-                tr: ({ children }) => <tr className="border-b border-slate-50">{children}</tr>,
-                hr: () => <hr className="my-20 border-slate-300" />,
-                blockquote: ({ children }) => <blockquote className="border-l-4 border-blue-400 bg-blue-50/50 px-6 py-4 rounded-r-lg not-italic my-10">{children}</blockquote>,
-                code: ({ children }) => <code className="bg-slate-100 px-2 py-0.5 rounded text-[15px] font-normal text-slate-700">{children}</code>,
-                a: ({ children, href }) => <a href={href} className="text-blue-600 font-medium hover:underline">{children}</a>,
-              }}
-            >
-              {content}
-            </ReactMarkdown>
+            {paper.isError ? (
+              <div role="alert" className="font-sans text-center text-[14px] text-slate-700">
+                <p>{tx("The paper summary could not be loaded.")}</p>
+                <button onClick={() => paper.refetch()} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-700">{tx("Try again")}</button>
+              </div>
+            ) : <PaperText content={content} />}
 
             <div className="mt-24 pt-12 border-t-2 border-slate-200 text-center text-[14px] text-slate-400">
               <p>Summary of the revised paper. All numbers come from the paper&apos;s saved results; see Model Metrics for the full tables.</p>

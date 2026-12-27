@@ -3,24 +3,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/constants";
 import { fetchWithLiveWeather } from "@/lib/liveWeather";
+import { getRegion } from "@/lib/regions";
 import type { RegionAnalysisResponse } from "@/lib/regionTypes";
 
-// Must match REGION_CENTERS in backend/routers/region_analysis.py (the point the server scores).
-const CENTERS: Record<string, [number, number]> = {
-  corbett: [29.39, 79.28],
-  similipal: [22.23, 86.41],
-  jyotikuchi: [26.17, 91.77],
-  laisong: [25.85, 92.95],
-  kukrail: [26.905, 80.982],
-};
-
-async function fetchRegionAnalysis(region: string): Promise<RegionAnalysisResponse> {
+async function fetchRegionAnalysis(region: string, signal: AbortSignal): Promise<RegionAnalysisResponse> {
   const url = api(`/api/v1/region-analysis/${region}`);
-  const center = CENTERS[region];
-  const res = center ? await fetchWithLiveWeather(url, ...center) : await fetch(url);
+  const at = getRegion(region)?.scorePoint; // the same point the server scores (data/regions.json)
+  const res = at ? await fetchWithLiveWeather(url, at.lat, at.lon, signal) : await fetch(url, { signal });
   if (!res.ok) {
-    const err = await res.text();
-    throw new Error(err || "Failed to fetch region analysis");
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Cannot reach the server");
   }
   return res.json();
 }
@@ -28,14 +20,10 @@ async function fetchRegionAnalysis(region: string): Promise<RegionAnalysisRespon
 export function useRegionAnalysis(region: string | null) {
   return useQuery({
     queryKey: ["region-analysis", region],
-    queryFn: () => {
-      console.log(`[RegionAnalysis] Fetching data for region: ${region}`);
-      return fetchRegionAnalysis(region!);
-    },
-    enabled: region !== null && region.length > 0,
-    staleTime: 30_000,
+    queryFn: ({ signal }) => fetchRegionAnalysis(region!, signal),
+    enabled: !!region,
+    staleTime: 5 * 60_000, // the server keeps the same answer for 5 minutes
     retry: 1,
     refetchOnWindowFocus: false,
-    throwOnError: false,
   });
 }

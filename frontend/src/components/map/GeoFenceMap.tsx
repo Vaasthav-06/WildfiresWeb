@@ -18,7 +18,7 @@ export default function GeoFenceMap({ selectedAlert }: Props) {
   const gridGroup = useRef<L.LayerGroup>(L.layerGroup());
   const markersLayer = useRef<L.LayerGroup>(L.layerGroup());
   const initialized = useRef(false);
-  const { data: alerts } = useAlerts();
+  const alerts = useAlerts().data?.alerts;
 
   useEffect(() => {
     if (!container.current || initialized.current) return;
@@ -102,7 +102,7 @@ export default function GeoFenceMap({ selectedAlert }: Props) {
         zIndexOffset: 1000,
       });
       marker.bindTooltip(
-        `<div style="font-family:Inter,sans-serif;font-size:13px;line-height:1.6;color:#1E293B">
+        `<div style="font-family:var(--font-inter),sans-serif;font-size:13px;line-height:1.6;color:#1E293B">
           <b style="color:#DC2626">${a.zone_name}</b><br/>
           FRP: ${a.frp.toFixed(1)} MW &middot; ${a.brightness.toFixed(0)}K<br/>
           Confidence: ${a.confidence.toUpperCase()} &middot; ${a.date}

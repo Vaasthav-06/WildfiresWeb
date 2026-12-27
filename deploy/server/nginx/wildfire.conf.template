@@ -2,16 +2,20 @@
 # (files in /etc/nginx/templates/*.template). Nginx's own $variables are left as they are.
 
 # Visitor address for limits: Nginx sees the real client, the backend gets it as the last X-Forwarded-For entry.
-limit_req_zone $binary_remote_addr zone=api:10m        rate=20r/s;
+# A whole campus can share one public address, so the general limits leave room for about 100 people behind it.
+limit_req_zone $binary_remote_addr zone=api:10m        rate=100r/s;
 limit_req_zone $binary_remote_addr zone=login:10m      rate=10r/m;
-limit_req_zone $binary_remote_addr zone=satellite:10m  rate=10r/m;
-limit_req_zone $binary_remote_addr zone=chat:10m       rate=30r/m;
+limit_req_zone $binary_remote_addr zone=satellite:10m  rate=20r/m;
+limit_req_zone $binary_remote_addr zone=chat:10m       rate=60r/m;
 limit_conn_zone $binary_remote_addr zone=perip:10m;
 limit_req_status 429;
 limit_conn_status 429;
 
-upstream wildfire_backend  { server backend:8000;  keepalive 16; }
-upstream wildfire_frontend { server frontend:3000; keepalive 16; }
+# Docker's own name server: a container gets a new address when it is replaced by an update. "resolve" makes
+# Nginx notice that within 10 seconds instead of sending visitors to the old address (needs Nginx 1.27.3+).
+resolver 127.0.0.11 valid=10s ipv6=off;
+upstream wildfire_backend  { zone wildfire_backend 64k;  server backend:8000 resolve;  keepalive 16; }
+upstream wildfire_frontend { zone wildfire_frontend 64k; server frontend:3000 resolve; keepalive 16; }
 
 # Port 80: certificate checks (Let's Encrypt) and a redirect to HTTPS.
 server {
@@ -40,7 +44,7 @@ server {
     client_max_body_size 1m;
     client_body_timeout 15s;
     client_header_timeout 15s;
-    limit_conn perip 40;
+    limit_conn perip 1000;   # with HTTP/2 every file being loaded counts as one
 
     gzip on;
     gzip_comp_level 5;
@@ -50,14 +54,19 @@ server {
     gzip_types application/json application/geo+json application/javascript text/css text/plain text/csv image/svg+xml;
 
     # Security headers (also sent on error pages).
+    # The app sends some of them too; hide those so each header is sent once.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Referrer-Policy;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-    # Content Security Policy: the outside hosts the pages use (Esri and NASA GIBS map tiles, Google Fonts,
-    # Open-Meteo weather fallback). If a page breaks after a change, test with "Content-Security-Policy-Report-Only".
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://server.arcgisonline.com https://*.arcgisonline.com https://gibs.earthdata.nasa.gov; connect-src 'self' https://api.open-meteo.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    # Content Security Policy: the outside hosts the pages use (Esri and NASA GIBS map tiles, Open-Meteo weather
+    # fallback). The Inter font is served by the site itself (next/font). If a page breaks after a change, test with "Content-Security-Policy-Report-Only".
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://server.arcgisonline.com https://*.arcgisonline.com https://gibs.earthdata.nasa.gov; connect-src 'self' https://api.open-meteo.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
 
     proxy_http_version 1.1;
     proxy_set_header Connection "";
@@ -72,7 +81,7 @@ server {
         proxy_pass http://wildfire_backend;
     }
     location ~ ^/api/v1/(monitoring/scan|deforestation/analyze-area) {
-        limit_req zone=satellite burst=5 nodelay;
+        limit_req zone=satellite burst=10 nodelay;
         proxy_read_timeout 300s;   # live satellite measurements can take a few minutes
         proxy_pass http://wildfire_backend;
     }
@@ -81,7 +90,7 @@ server {
         proxy_pass http://wildfire_backend;
     }
     location /api/ {
-        limit_req zone=api burst=60 nodelay;
+        limit_req zone=api burst=500 nodelay;
         proxy_read_timeout 180s;
         proxy_pass http://wildfire_backend;
     }
@@ -90,15 +99,9 @@ server {
     location = /ready  { proxy_pass http://wildfire_backend; allow 127.0.0.1; allow 10.0.0.0/8; allow 172.16.0.0/12; allow 192.168.0.0/16; deny all; }
 
     # --- Frontend ---
-    location /_next/static/ {
-        proxy_pass http://wildfire_frontend;
-        expires 1y;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-    }
-    location / {
-        proxy_pass http://wildfire_frontend;
-        proxy_set_header X-Accel-Buffering no;   # lets Next.js stream pages
-    }
+    # No proxy_set_header or add_header inside these blocks: one line there would drop all the ones above.
+    # Next.js itself marks /_next/static files as cacheable for a year.
+    # (A plain "location /gis/" would redirect the page /gis to /gis/ and back again without end.)
+    location ~ ^/(landcover|gis)/. { proxy_pass http://wildfire_frontend; expires 1h; }
+    location / { proxy_pass http://wildfire_frontend; }
 }

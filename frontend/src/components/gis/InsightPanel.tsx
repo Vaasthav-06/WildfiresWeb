@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Flame, RefreshCw, XCircle } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import {
   MONTHS, ageMinutes, fmtIST, timeAgo,
   type Detection, type FenceRegion, type FiresResponse, type HistoryIndex,
@@ -28,16 +29,18 @@ interface Props {
 const DAY_OPTIONS = [1, 2, 3, 5];
 
 function Kpi({ label, value, tone = "slate" }: { label: string; value: string; tone?: "red" | "amber" | "slate" }) {
+  const { tx } = useLang();
   const c = tone === "red" ? "text-red-600" : tone === "amber" ? "text-amber-600" : "text-slate-900";
   return (
     <div className="rounded-lg bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70">
-      <p className="text-[10.5px] font-medium text-slate-500">{label}</p>
+      <p className="text-[10.5px] font-medium text-slate-500">{tx(label)}</p>
       <p className={`text-[17px] font-bold tabular-nums leading-tight ${c}`}>{value}</p>
     </div>
   );
 }
 
 function LiveTab(p: Props) {
+  const { tx } = useLang();
   const list = useMemo(() => p.fires?.detections.filter((d) => d.region_id === p.region.id) ?? [], [p.fires, p.region.id]);
   const s = p.fires?.regions.find((r) => r.region_id === p.region.id);
   return (
@@ -69,14 +72,14 @@ function LiveTab(p: Props) {
         <div className="flex gap-2 rounded-lg bg-red-50 p-3 text-[12px] text-red-700 ring-1 ring-red-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="font-semibold">Live fire data is not available</p>
-            <p className="mt-0.5 text-red-600">{p.firesError}. No fire points are shown instead of guessing.</p>
+            <p className="font-semibold">{tx("Live fire data is not available")}</p>
+            <p className="mt-0.5 text-red-600">{tx(p.firesError)}. No fire points are shown instead of guessing.</p>
           </div>
         </div>
       ) : p.firesLoading && !p.fires ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />)}
-          <p className="text-[11px] text-slate-400">Asking NASA FIRMS for the latest satellite passes…</p>
+          <p className="text-[11px] text-slate-400">{tx("Asking NASA FIRMS for the latest satellite passes…")}</p>
         </div>
       ) : (
         <>
@@ -91,8 +94,8 @@ function LiveTab(p: Props) {
             <div className="flex gap-2 rounded-lg bg-emerald-50 p-3 text-[12px] text-emerald-800 ring-1 ring-emerald-200">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                No fires detected inside {p.region.name} or within {p.fires?.ring_km ?? 5} km of it in the last{" "}
-                {p.days === 1 ? "24 hours" : `${p.days} days`}. India-wide, satellites saw {p.fires?.india_total.toLocaleString("en-IN") ?? 0} fire points in this window.
+                No fires seen inside {p.region.name} or within {p.fires?.ring_km ?? 5} km of it in the last{" "}
+                {p.days === 1 ? "24 hours" : `${p.days} days`}. In mainland India, satellites saw {p.fires?.india_total.toLocaleString("en-IN") ?? 0} fire points in this window.
               </p>
             </div>
           ) : (
@@ -152,6 +155,7 @@ function LiveTab(p: Props) {
 }
 
 function HistoryTab({ region, history, year, onYear }: Props) {
+  const { tx } = useLang();
   const h = history?.regions[region.id];
   const data = useMemo(() => {
     if (!h || !history) return null;
@@ -192,9 +196,9 @@ function HistoryTab({ region, history, year, onYear }: Props) {
 
       <div>
         <div className="mb-1.5 flex items-baseline justify-between">
-          <p className="text-[12px] font-semibold text-slate-800">Fires per year</p>
+          <p className="text-[12px] font-semibold text-slate-800">{tx("Fires per year")}</p>
           {year !== null && (
-            <button onClick={() => onYear(null)} className="text-[11px] font-semibold text-emerald-700 hover:underline">Show all years</button>
+            <button onClick={() => onYear(null)} className="text-[11px] font-semibold text-emerald-700 hover:underline">{tx("Show all years")}</button>
           )}
         </div>
         <div className="flex h-[120px] items-end gap-1.5" role="list">
@@ -247,6 +251,7 @@ function HistoryTab({ region, history, year, onYear }: Props) {
 }
 
 function DetailsTab({ region }: Props) {
+  const { tx } = useLang();
   const [w, s, e, n] = region.bbox;
   return (
     <div className="space-y-4 p-4">
@@ -257,12 +262,12 @@ function DetailsTab({ region }: Props) {
         </div>
       )}
       <div>
-        <p className="mb-1.5 text-[12px] font-semibold text-slate-800">Geo-fences</p>
+        <p className="mb-1.5 text-[12px] font-semibold text-slate-800">{tx("Geo-fences")}</p>
         <table className="w-full text-[11.5px]">
           <thead>
             <tr className="text-left text-[10.5px] text-slate-400">
               <th className="pb-1 font-medium">Fence</th>
-              <th className="pb-1 text-right font-medium">Area</th>
+              <th className="pb-1 text-right font-medium">{tx("Area")}</th>
               <th className="pb-1 text-right font-medium">Border</th>
             </tr>
           </thead>
@@ -289,11 +294,11 @@ function DetailsTab({ region }: Props) {
         </table>
       </div>
       <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-[11.5px]">
-        <dt className="text-slate-500">State</dt><dd className="text-right text-slate-800">{region.state}</dd>
-        <dt className="text-slate-500">Elevation</dt><dd className="text-right text-slate-800">{region.elevation_m[0]}–{region.elevation_m[1]} m (SRTM)</dd>
+        <dt className="text-slate-500">{tx("State")}</dt><dd className="text-right text-slate-800">{region.state}</dd>
+        <dt className="text-slate-500">{tx("Elevation")}</dt><dd className="text-right text-slate-800">{region.elevation_m[0]}–{region.elevation_m[1]} m (SRTM)</dd>
         <dt className="text-slate-500">Latitude</dt><dd className="text-right font-mono text-slate-800">{s.toFixed(3)}°–{n.toFixed(3)}° N</dd>
         <dt className="text-slate-500">Longitude</dt><dd className="text-right font-mono text-slate-800">{w.toFixed(3)}°–{e.toFixed(3)}° E</dd>
-        <dt className="text-slate-500">Boundary</dt><dd className="text-right text-slate-800">{region.boundary_source}</dd>
+        <dt className="text-slate-500">{tx("Boundary")}</dt><dd className="text-right text-slate-800">{region.boundary_source}</dd>
       </dl>
       <div className="rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 ring-1 ring-slate-200/70">
         <p className="mb-1 font-semibold text-slate-700">How the geo-fence works</p>
@@ -308,6 +313,7 @@ function DetailsTab({ region }: Props) {
 }
 
 export default function InsightPanel(p: Props) {
+  const { tx } = useLang();
   const [tab, setTab] = useState<Tab>("live");
   const liveCount = p.fires?.detections.filter((d) => d.region_id === p.region.id).length;
   const tabs: { id: Tab; label: string }[] = [
@@ -331,7 +337,7 @@ export default function InsightPanel(p: Props) {
                 tab === t.id ? "border-emerald-600 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-700"
               }`}
             >
-              {t.label}
+              {tx(t.label)}
               {t.id === "live" && liveCount ? (
                 <span className="flex items-center gap-0.5 rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-700">
                   <Flame className="h-2.5 w-2.5" />{liveCount}

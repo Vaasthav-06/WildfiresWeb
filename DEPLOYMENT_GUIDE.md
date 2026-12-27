@@ -39,15 +39,11 @@ cd /srv/wildfire
 git clone <repository URL> WILDFIRE_WEB
 cd WILDFIRE_WEB
 ```
-Files that are **not in git** and must be copied from the project computer (for example with `scp` or `rsync`):
-| Copy | To |
-|---|---|
-| `data/imagery/<reserve>/<year>/*.tif` (2.07 GB) | `/srv/wildfire/WILDFIRE_WEB/data/imagery/` (or set `IMAGERY_DIR`) |
-| `models/lc_rf_*.joblib` (33 MB, land-cover classifiers) | `/srv/wildfire/WILDFIRE_WEB/models/` |
+Everything the pages need is in git. The 2 GB of satellite images and the `lc_rf_*.joblib` files are **not** needed on the server: the Land Cover Change page uses ready-made files.
 
 ### B3. Settings
 ```bash
-cp deploy/server/.env.server.example deploy/server/.env.server
+cp deploy/server/.env.server.example deploy/server/.env.server   # never write a comment behind a value in this file
 chmod 600 deploy/server/.env.server
 nano deploy/server/.env.server
 ```
@@ -56,7 +52,7 @@ Fill in at least: `DOMAIN`, `ALLOWED_ORIGINS=https://<DOMAIN>`, `JWT_SECRET` (ne
 ### B4. Build and start
 ```bash
 export COMPOSE="docker compose -f deploy/server/docker-compose.yml --env-file deploy/server/.env.server"
-$COMPOSE build                        # 5-15 minutes the first time
+$COMPOSE build                        # 5-15 minutes the first time (images: about 1.7 GB + 0.5 GB)
 bash deploy/server/scripts/init_letsencrypt.sh it-contact@institute.ac.in   # first certificate
 $COMPOSE up -d
 $COMPOSE ps                           # all services "healthy" / "running"
@@ -68,7 +64,7 @@ curl -s https://<DOMAIN>/health                      # {"status":"ok",...}
 $COMPOSE exec backend python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 curl -sI https://<DOMAIN>/ | grep -i -E "strict-transport|content-security|x-frame"
 ```
-Then open every page in a browser (Fire Risk Map, Reserve Fire Alerts, NDVI Change, NDVI Trend, Land Cover Change, Reserve Risk Analysis, Model Metrics, Research Paper), the chatbot and `/login`. If a page part is blocked, the browser console names the blocked host: add it to the CSP line in `deploy/server/nginx/wildfire.conf.template` and run `$COMPOSE restart nginx`.
+Then open every page in a browser (Fire Risk Map, Reserve Fire Alerts, NDVI Change, NDVI Trend, Land Cover Change, Reserve Risk Analysis, Model Metrics, Research Paper), and `/login`. If a page part is blocked, the browser console names the blocked host: add it to the CSP line in `deploy/server/nginx/wildfire.conf.template` and run `$COMPOSE restart nginx`.
 
 ### B6. Scheduled jobs (host crontab: `crontab -e`)
 ```cron
@@ -124,10 +120,24 @@ Test a restore once after the move (into a scratch database) so the backups are 
 |---|---|---|
 | 1 | Server ready, DNS points to it | IT team |
 | 2 | Keys rotated | new `FIRMS_API_KEY`, Sentinel Hub client, Neon password, `JWT_SECRET`; put the new values in Render and the local `.env` too, or today's site stops getting data |
-| 3 | `.env.server` filled | `DOMAIN`, `ALLOWED_ORIGINS`, `APP_ENV=production`, `RAG_ENABLED=1`, `LOG_FORMAT=json`, `NEXT_PUBLIC_API_URL=` (empty) |
-| 4 | Imagery and `lc_rf_*.joblib` copied | §B2 |
+| 3 | `.env.server` filled | `DOMAIN`, `ALLOWED_ORIGINS`, `APP_ENV=production`, `LOG_FORMAT=json`, `NEXT_PUBLIC_API_URL=` (empty) |
+| 4 | Check that the pages show data: open the site, "Check a point", Reserve Fire Alerts, one NDVI scan | §B5 |
 | 5 | Build, certificate, start, checks | §B4, §B5 |
 | 6 | Backups scheduled | §B6 |
 | 7 | Database moved (later) | §C |
 | 8 | Old hosting | keep Vercel/Render running until the server has run a week; then point users to the new address |
 Switching back at any time = use the Vercel address again (it keeps working unchanged).
+
+## H. Launch day checklist
+1. `$COMPOSE config --quiet` prints nothing.
+2. `$COMPOSE ps`: backend and frontend "healthy".
+3. `/ready` (B5): database `ok`, model `loaded`, heatmap `age_seconds` under 43,200, firms `configured` and fetched.
+4. All eight pages on a computer and a phone; switch to Hindi and back.
+5. "Check a point"; one NDVI Change scan; one PDF; sign in and out at `/login`.
+6. From a second place in the campus network: no "Too many requests". (If all campus users share one address, raise the `RATE_...` values in `.env.server`.)
+7. `backup_db.sh` once by hand; it must print "Backup written".
+8. Uptime monitor on `/health`.
+
+**If something is wrong:** the old site at Vercel keeps working and is the quickest way back. For a bad update use §D (previous `IMAGE_TAG`); for a bad database move put the Neon address back in `DATABASE_URL` and run `$COMPOSE up -d backend`. Nothing is deleted in Neon by any script here.
+
+The chatbot is off. To switch it on later: `INSTALL_RAG=1` and `RAG_ENABLED=1`, rebuild, and first fix its risk names and advice (`backend/rag/response_builder.py` uses other bands than the map); no page shows it at present.

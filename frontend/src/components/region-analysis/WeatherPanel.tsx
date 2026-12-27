@@ -1,51 +1,39 @@
 "use client";
 
-import { m as motion } from "framer-motion";
-import { Thermometer, Droplets, Wind, Gauge, Waves } from "lucide-react";
+import { CloudSun, Droplets, Gauge, Thermometer, Waves, Wind } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
+import type { RegionAnalysisResponse } from "@/lib/regionTypes";
+import { DarkCard } from "./DarkCard";
 
-interface Weather {
-  temperature: number;
-  humidity: number;
-  wind: number;
-  vpd: number;
-  svp: number;
-}
+const ITEMS = [
+  { key: "temperature", label: "Temperature", unit: "°C", icon: Thermometer, color: "text-orange-400" },
+  { key: "humidity", label: "Humidity", unit: "%", icon: Droplets, color: "text-sky-400" },
+  { key: "wind", label: "Wind", unit: "m/s", icon: Wind, color: "text-cyan-300" },
+  { key: "vpd", label: "VPD", unit: "kPa", icon: Gauge, color: "text-rose-400" },
+  { key: "svp", label: "SVP", unit: "kPa", icon: Waves, color: "text-indigo-300" },
+] as const;
 
-const cards = [
-  { key: "temperature", label: "Temperature", unit: "°C", icon: Thermometer, color: "text-orange-500", bg: "bg-orange-50" },
-  { key: "humidity", label: "Humidity", unit: "%", icon: Droplets, color: "text-blue-500", bg: "bg-blue-50" },
-  { key: "wind", label: "Wind Speed", unit: "m/s", icon: Wind, color: "text-cyan-500", bg: "bg-cyan-50" },
-  { key: "vpd", label: "VPD", unit: "kPa", icon: Gauge, color: "text-rose-500", bg: "bg-rose-50" },
-  { key: "svp", label: "SVP", unit: "kPa", icon: Waves, color: "text-indigo-500", bg: "bg-indigo-50" },
-];
+const LINK = "underline decoration-slate-500 underline-offset-2 hover:text-slate-200";
 
-export default function WeatherPanel({ weather }: { weather: Weather }) {
+export default function WeatherPanel({ weather }: { weather: RegionAnalysisResponse["weather"] }) {
+  const { tx } = useLang();
   return (
-    <div className="space-y-2">
-      <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">Weather Conditions</p>
-      <div className="grid grid-cols-3 gap-2">
-        {cards.map((c, i) => (
-          <motion.div
-            key={c.key}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 * i, duration: 0.3 }}
-            className={`rounded-xl ${c.bg} p-3`}
-          >
-            <c.icon className={`h-3.5 w-3.5 ${c.color} mb-1`} />
-            <p className="text-[10px] font-medium text-slate-500">{c.label}</p>
-            <p className="text-[15px] font-bold tabular-nums text-slate-800">
-              {typeof weather[c.key as keyof Weather] === "number" ? weather[c.key as keyof Weather].toFixed(1) : "–"}
-              <span className="text-[10px] font-normal text-slate-400 ml-0.5">{c.unit}</span>
-            </p>
-          </motion.div>
+    <DarkCard title={tx("Weather now")} icon={CloudSun}>
+      <dl className="grid grid-cols-3 gap-2">
+        {ITEMS.map(({ key, label, unit, icon: Icon, color }) => (
+          <div key={key} className="rounded-lg bg-slate-900/60 px-2.5 py-2">
+            <dt className="flex items-center gap-1 text-[10.5px] text-slate-400"><Icon className={`h-3 w-3 ${color}`} />{tx(label)}</dt>
+            <dd className="mt-0.5 text-[15px] font-semibold tabular-nums text-slate-100">
+              {typeof weather[key] === "number" ? weather[key].toFixed(1) : "–"}<span className="ml-0.5 text-[10.5px] font-normal text-slate-400">{unit}</span>
+            </dd>
+          </div>
         ))}
-      </div>
-      <p className="text-[10px] text-slate-400">
-        Live readings:{" "}
-        <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline">Open-Meteo</a>{" "}
-        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="underline">CC BY 4.0</a>); VPD and SVP calculated from them.
+      </dl>
+      <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
+        Live readings: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className={LINK}>Open-Meteo</a>{" "}
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className={LINK}>CC BY 4.0</a>).
+        VPD (how dry the air is) and SVP are calculated from them.
       </p>
-    </div>
+    </DarkCard>
   );
 }

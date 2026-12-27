@@ -90,6 +90,17 @@ def _filter_land_only(points: list[dict]) -> list[dict]:
     return [p for p in points if _is_on_land(p["lat"], p["lon"])]
 
 
+def _save(saved: dict) -> None:
+    """Keep the heatmap on disk, so a restart shows it even when the outside services are unreachable."""
+    try:
+        _CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(saved))
+        tmp.replace(_CACHE_FILE)
+    except OSError as e:
+        logger.warning(f"Could not save heatmap: {e}")
+
+
 def _refresh_cache() -> bool:
     """Rebuild the heatmap. Returns True when every point had live weather."""
     global _refreshing
@@ -127,11 +138,7 @@ def _do_refresh() -> bool:
         _cache_epoch = time.time()
         _cache_missing = missing
         saved = {"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": missing}
-    try:
-        _CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _CACHE_FILE.write_text(json.dumps(saved))
-    except OSError as e:
-        logger.warning(f"Could not save heatmap: {e}")
+    _save(saved)
     logger.info(f"Heatmap updated: {len(points)} points, {missing} without live weather")
 
     from backend.routers.tiles import invalidate_cache, generate_heatmap_image
@@ -165,6 +172,7 @@ def _load_snapshot() -> bool:
             from backend.routers.tiles import invalidate_cache, generate_heatmap_image
             invalidate_cache()
             generate_heatmap_image(points)
+            _save({"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": _cache_missing})
             logger.info(f"Heatmap snapshot loaded: {len(points)} points from {_cache_time}")
     except Exception as e:
         logger.warning(f"Could not read the heatmap snapshot: {e}")
@@ -212,6 +220,8 @@ def get_heatmap(resolution: float = Query(0.5, ge=0.1, le=2.0)):
             "generated_at": generated_at,
             "source": source,
             "missing_points": missing,  # grid points left out for lack of live weather
+            # Set only when a heatmap exists but is too old to be shown as today's risk.
+            "expired_at": _cache_time if _heatmap_cache and not points else None,
         },
         # Only a complete heatmap may be cached by browsers.
         headers={"Cache-Control": "public, max-age=300" if points and not missing else "no-store"},

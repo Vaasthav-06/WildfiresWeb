@@ -1,16 +1,28 @@
-import os
 import json
-import pickle
 from pathlib import Path
 from fastapi import APIRouter
+
+from backend.services.ttl_cache import TTLCache
 
 router = APIRouter(prefix="/api/v1", tags=["model"])
 ENGINE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
+_cache = TTLCache(ttl_seconds=600, max_items=1)  # built from files that change only with a new release
+
+
 @router.get("/model-info")
 def model_info():
-    from wildfire_engine.config import FEATURE_COLS_DEFAULT, RISK_TIERS, RISK_COLOURS, config as engine_config
+    info = _cache.get("info")
+    if info is None:
+        info = _model_info()
+        if info["feature_importance"]:  # the model is loaded: nothing will change any more
+            _cache.set("info", info)
+    return info
+
+
+def _model_info():
+    from wildfire_engine.config import FEATURE_COLS_DEFAULT, RISK_TIERS, RISK_COLOURS
 
     # Features
     features = []
@@ -30,7 +42,7 @@ def model_info():
     ]
 
     pipeline = [
-        {"stage": "Live weather", "desc": "Open-Meteo gives the current temperature, humidity and wind speed for each 0.5° map cell (about 1,100 places, refreshed every 3 hours)"},
+        {"stage": "Live weather", "desc": "Open-Meteo gives the current temperature, humidity and wind speed for each 0.5° map cell (about 1,100 places, several times a day; the map shows when it was last updated)"},
         {"stage": "Inputs", "desc": "Month (sine/cosine), VPD and VPD x wind are worked out from the weather; EVI and elevation come from the nearest research grid cell"},
         {"stage": "Model score", "desc": "The XGBoost model gives a fire-risk score from 0 to 100% for each cell"},
         {"stage": "Risk bands", "desc": "Each score is put in one of 8 bands, from Very Low (under 20%) to Extreme (90% and over)"},
@@ -62,7 +74,7 @@ def model_info():
         docs = []
         for kf in sorted(knowledge_dir.glob("*.json")):
             try:
-                data = json.loads(kf.read_text())
+                data = json.loads(kf.read_text(encoding="utf-8"))
                 docs.extend(data if isinstance(data, list) else [data])
             except Exception:
                 pass
@@ -107,13 +119,13 @@ def model_info():
     if docs_dir.exists():
         for df in sorted(docs_dir.glob("*.json")):
             try:
-                data = json.loads(df.read_text())
+                data = json.loads(df.read_text(encoding="utf-8"))
                 items = data if isinstance(data, list) else [data]
                 research.append({
                     "file": df.name,
                     "title": df.stem.replace("_", " ").title(),
                     "entries": len(items),
-                    "categories": list(set(d.get("category", "General") for d in items)),
+                    "categories": sorted(set(d.get("category", "General") for d in items)),
                 })
             except Exception:
                 pass
@@ -131,7 +143,6 @@ def model_info():
         "shap": saved.get("shap", []),
         "monthly": saved.get("monthly", []),
         "model_loaded": has_model,
-        "model_path": str(engine_config.default_model_path),
         "features": features,
         "risk_tiers": risk_tiers,
         "pipeline": pipeline,

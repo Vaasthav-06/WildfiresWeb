@@ -84,7 +84,7 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
               style: { color: z.color, weight: w, fillColor: z.color, fillOpacity: 0.15, dashArray: d },
             });
             layer.bindTooltip(
-              `<div style="font-family:Inter;font-size:12px;line-height:1.5;max-width:200px">
+              `<div style="font-family:var(--font-inter),sans-serif;font-size:12px;line-height:1.5;max-width:200px">
                 <b style="color:#1E293B;font-size:13px">${escapeHtml(z.name)}</b><br/>
                 <span style="color:#64748B">${escapeHtml(TYPE_LABELS[z.type] || z.type)} · ${escapeHtml(z.state || "")}</span>
                 ${z.area_ha ? `<br/><span style="color:#94A3B8;font-size:10px">${(z.area_ha / 1000).toFixed(1)}k ha</span>` : ""}
@@ -115,7 +115,7 @@ export default function GISZoneMap({ onZonesLoaded, onZoneClick, hiddenTypes, sa
           });
           const marker = L.marker([p.lat, p.lon], { icon, zIndexOffset: 500 });
           marker.bindTooltip(
-            `<div style="font-family:Inter;font-size:12px;line-height:1.5;max-width:180px">
+            `<div style="font-family:var(--font-inter),sans-serif;font-size:12px;line-height:1.5;max-width:180px">
               <b style="font-size:13px">${p.emoji} ${escapeHtml(p.name)}</b><br/>
               <span style="color:#64748B">${escapeHtml(POI_LABELS[p.type] || p.type)}</span><br/>
               <span style="color:#94A3B8;font-size:10px">${escapeHtml(p.zone_name)}</span>

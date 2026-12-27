@@ -87,3 +87,68 @@ Database endpoint with no cache (`/monitoring/history`), 50 users at once, 200 r
 | Pages on the dev server with the local backend | `/`, `/gis-portal`, `/monitoring`, `/deforestation`, `/encroachment`, `/forest-ops`, `/model-explanation`, `/research`, `/login` all 200; dashboard heatmap and top-risk panel drawn; Reserve Risk Analysis card shows 31.8% "Low" |
 | Side effect | `next dev` 16.5.2 rewrites `frontend/AGENTS.md` with its own agent-rules block (expected; keep it with the commit) |
 
+
+## 7. Remaining plan items (16 Dec 2026)
+| Check | Result |
+|---|---|
+| Backend tests | **27, all pass** (new: FIRMS key missing → `/firms` empty with no time, `/geofence/fires` 503, `/ready` shows it; weather service blocked → `/predict` and region analysis 503 "Live weather is unavailable", the browser's own readings still give a prediction and are not cached; zone outline must be a valid Polygon/MultiPolygon in degrees) |
+| Self-hosted font (`next/font`) | production build: **0 requests to Google per page** (was 2: font CSS + font file); Inter loaded from the site (`Inter 100 900` plus a size-matched fallback); fonts total 224 KB in `.next/static/media`. Load-time gain not measured (the browser pane runs in the background, so paint timings were not recorded). |
+| Heatmap requested twice (old B6) | **not reproduced**: one `/api/v1/heatmap` and one `/api/v1/alerts` request per page load on the production build; no change needed |
+| Menu at 1024 px | before: link row overflowed by 129 px, first link under the logo, scrollbar. After: menu button below 1280 px; at 1280 px all 8 links on one row, 0 px overflow, 31 px clear of the logo; no page overflow at 1024 px |
+| Phones (375 px) | Reserve Risk Analysis: info panels closed by default (map visible), arrow button opens them; `/gis`: layer box moved below the header |
+| XSS with an HTML name | escape helper turns `<img onerror=...><script>` into text (node test); in the browser the unescaped string **ran code**, the escaped one created no elements. A scan of every `bindTooltip`/`bindPopup` shows only numbers or fixed texts left unescaped (plus the unused `GeoFenceMap.tsx`); the fire confidence and distance values were also wrapped |
+| JSON logs (`LOG_FORMAT=json`) | each line is valid JSON with `time`, `level`, `logger`, `message`, and `exception` when there is a traceback |
+| Backend stopped while the site is open | dashboard: "Could not load the fire risk map. Check that the server is running." (or the last heatmap for up to 5 min from the browser cache, with its time); "Fires inside reserves: Not available"; NDVI Change: "Could not load some data: Cannot reach the server. Trying again every 30 seconds." |
+| Backend started again | NDVI Change recovered **without a reload** within 30 s (before this change it stayed broken until the page was reloaded) |
+| Build / types / lint | build succeeds, `tsc` clean, lint 32 errors / 24 warnings (unchanged) |
+
+## 8. Second round (27 Dec 2026): correct data, outages, pages, Docker
+Unless a line says "real service", NASA, Copernicus, Open-Meteo and GitHub were replaced by local stand-ins (`backend/tests/mock_server.py`) and the database was a throwaway PostGIS container.
+
+### Automated checks on the final code
+| Check | Result |
+|---|---|
+| Backend tests | **55, all pass** (28 new, most in `backend/tests/test_reliability.py`) |
+| Browser tests (`npm run test:e2e`, Microsoft Edge, production build) | **42, all pass**: 8 pages at 375, 768 and 1366 px, menu and back/forward, Hindi, 11 feature tests, 4 outage tests |
+| `tsc`, `npm run build` | clean, succeeds |
+| `npm run lint` | 22 errors, 16 warnings (before: 32 and 24); the rest are older ones, mostly in the unused `RegionMap.tsx` |
+| `npm audit --omit=dev` | 41 advisories (2 critical, 23 high); **not re-examined this round**, see section 4 |
+
+### Speed (development machine, one run each; "before" = the code of 16 Dec)
+| Measurement | Before | After |
+|---|---|---|
+| 5 users: p50 / p95, errors | 7.4 / 26.5 ms, 0 | 7.7 / 30.6 ms, 0 |
+| 10 users | 13.4 / 38.9 ms, 0 | 12.0 / 31.9 ms, 0 |
+| 25 users | 57.5 / 132.6 ms, 0 (219 requests/s) | 49.9 / 106.5 ms, 0 (237 requests/s) |
+| Backend memory after the load | 400 MB | 382 MB |
+| Risk map while the **database hangs** (45 visitors) | no answer within 60 s | 0.02 s typical, 0.05 s worst |
+| Risk map while **NASA hangs** (45 visitors) | no answer within 60 s | 0.02 s typical, one wait of 8 s |
+| Zooming the risk map: total time frozen / worst frame | 924 ms / 283 ms | 50-116 ms / 50 ms |
+| Page load, cold (local) | 143-201 ms | 153-203 ms (no real change) |
+| JavaScript per page | 297-399 KB | about 35 KB more on most pages; cause not looked into |
+
+### Server stack in Docker (Ubuntu 24.04 in WSL, self-signed certificate, fresh-clone copy of the files)
+| Check | Result |
+|---|---|
+| Build | backend 1.66 GB, frontend 452 MB |
+| Start | all healthy, first answer after 3-4 s; HTTP goes to HTTPS; API docs off |
+| All pages under the security policy (CSP) | no violations, 336 map tiles loaded, login works |
+| Backend replaced (new address), restarted, process killed | answers again after 1-3 s without touching Nginx |
+| Database stopped | database pages 503 at once, other pages work; recovers by itself after about 9 s |
+| Internet cut off, backend restarted | site and ready-made pages work; "check a point" answers 503 (first time after 10 s) |
+| Load through HTTPS, 25 users at a normal pace | p50 12 ms, p95 223 ms (live weather calls included); the only errors were 503 from the fire feed, because the test had no NASA key |
+| Memory | backend 193 MB at start, 407 MB after load; frontend 50 MB; Nginx 20 MB |
+| Backup, restore, Neon to PostGIS move | rehearsed with test databases, row counts equal |
+
+### Deployment faults found only by running it (all fixed)
+1. Compose refused to start without a PostGIS password although Neon was used.
+2. In `.env.server.example` the comment after the empty `NEXT_PUBLIC_API_URL` was read as its value, so **no page got any data**. The same would have turned the comment behind an empty `JWT_SECRET` into the secret.
+3. The database move was cut off by PostgreSQL's first start.
+4. After the move the nightly backup failed and left a broken file.
+5. A new Nginx rule made `/gis` redirect without end (made and fixed in this round).
+
+### Real services (one small check)
+NASA FIRMS answered (4 feeds); 962 fires in India in 24 h on both pages. Open-Meteo answered. Copernicus accepted the keys of the development computer (login only, no measurement). The load tests on the Docker stack also sent a few hundred "check a point" calls to the real Open-Meteo, which was not intended (free limit: 10,000 a day).
+
+### Not tested
+A real certificate and domain, the institute's network and server, other browsers and real phones, a real Copernicus measurement, sending any of this to Vercel or Render, the image with the chatbot (`INSTALL_RAG=1`), and the Hindi wording (needs a Hindi reader).

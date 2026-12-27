@@ -1,12 +1,10 @@
-"""
-AI-generated PDF reports using real data. No ML - template-based with live data.
-"""
+"""PDF reports built from stored and live measurements (fixed templates, no model output)."""
 
 import io, logging
 from datetime import datetime, timezone
 from pathlib import Path
 from fpdf import FPDF
-from backend.services.database import query
+from backend.services.database import DatabaseUnavailable, query_strict
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +44,7 @@ HI = {
     "improving_zones": "सुधार क्षेत्र",
     "declining": "गिरावट",
     "stable": "स्थिर",
+    "insufficient": "वर्ष अपर्याप्त",
     "improving": "सुधार",
     "severity_high": "उच्च",
     "severity_moderate": "मध्यम",
@@ -81,6 +80,7 @@ EN = {
     "improving_zones": "Improving Zones",
     "declining": "DECLINING",
     "stable": "STABLE",
+    "insufficient": "TOO FEW YEARS",
     "improving": "IMPROVING",
     "severity_high": "HIGH",
     "severity_moderate": "MODERATE",
@@ -234,7 +234,7 @@ def _footer(pdf: FPDF, lang: str) -> None:
 def _vegetation_series(zone_id: int | None = None) -> dict:
     """Measured Sentinel-2 rows per zone, oldest first: {zone name: [rows]}."""
     where = "AND z.id = %s" if zone_id else ""
-    rows = query(f"""
+    rows = query_strict(f"""
         SELECT z.name, v.year, v.ndvi, v.vegetation_cover_pct AS cover
         FROM zones z JOIN vegetation_history v ON z.id = v.zone_id
         WHERE v.notes LIKE 'Sentinel-2%%' AND {REAL_ZONES} {where}
@@ -249,7 +249,10 @@ def _vegetation_series(zone_id: int | None = None) -> dict:
 def generate_fire_risk_pdf(lang: str = "en") -> bytes:
     from backend.services.firms import get_firms
     firms_data, firms_time = get_firms()
-    zones = query(f"SELECT z.name, z.state, z.area_ha, z.metadata FROM zones z WHERE {REAL_ZONES} AND z.type = 'reserve' ORDER BY z.name", ())
+    try:
+        zones = query_strict(f"SELECT z.name, z.state, z.area_ha, z.metadata FROM zones z WHERE {REAL_ZONES} AND z.type = 'reserve' ORDER BY z.name", ())
+    except DatabaseUnavailable:
+        zones = None  # the fire counts below need no database
 
     hi = lang == "hi"
     pdf = _build_pdf("भारतीय वन अग्नि जोखिम विश्लेषण" if hi else "Indian Forest Fire Report",
@@ -260,19 +263,22 @@ def generate_fire_risk_pdf(lang: str = "en") -> bytes:
     detected = str(len(firms_data)) if firms_time else "N/A"
     _kpi_row(pdf, [
         (_t(lang, "active_fires"), detected, "#DC2626"),
-        (_t(lang, "monitored"), str(len(zones)), "#2563EB"),
+        (_t(lang, "monitored"), str(len(zones)) if zones is not None else "N/A", "#2563EB"),
     ])
-    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (India, 68-98 E, 6-38 N, last 24 hours)."
+    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (mainland India, last 24 hours)."
                      if firms_time else "Live FIRMS fire data is not available right now."), size=9)
 
     _section_header(pdf, _t(lang, "zone_details"))
     rows = [[z["name"][:30], (z.get("state") or "")[:15], f"{z['area_ha']:,.0f}" if z.get("area_ha") else "N/A",
-             "Official" if (z.get("metadata") or {}).get("official_boundary") else "Study area"] for z in zones]
-    _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
+             "OpenStreetMap" if (z.get("metadata") or {}).get("official_boundary") else "Study area"] for z in zones or []]
+    if zones is None:
+        _body_text(pdf, "The reserve list is not available right now (the database cannot be reached).", size=9)
+    else:
+        _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
 
     _section_header(pdf, _t(lang, "data_sources"))
     _bullet(pdf, "NASA FIRMS near real time (VIIRS NOAA-20, NOAA-21, Suomi NPP; MODIS) - fire detections.")
-    _bullet(pdf, "OpenStreetMap - official boundaries; study areas are approximate rectangles.")
+    _bullet(pdf, "OpenStreetMap - park outlines; study areas are approximate rectangles.")
     _bullet(pdf, "Copernicus Sentinel-2 L2A - NDVI.")
     _footer(pdf, lang)
     return pdf.output()
@@ -291,7 +297,6 @@ def generate_deforestation_pdf(zone_id: int = None, lang: str = "en") -> bytes:
     from backend.services.vegetation_trend import summarize
     trend = {n: summarize([{"year": r["year"], "ndvi": float(r["ndvi"])} for r in rows])["trend"]
              for n, rows in series.items()}
-    trend = {n: t if t != "insufficient" else "stable" for n, t in trend.items()}
     _section_header(pdf, _t(lang, "exec_summary"))
     _kpi_row(pdf, [
         (_t(lang, "declining_zones"), str(list(trend.values()).count("declining")), "#DC2626"),

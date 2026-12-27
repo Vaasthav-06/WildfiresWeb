@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { useAlerts } from "@/hooks/useAlerts";
 import { escapeHtml } from "@/lib/escapeHtml";
+import { CONF_LABEL, fmtIST } from "@/lib/geofence";
 
 interface Props {
   map: L.Map | null;
@@ -11,7 +12,8 @@ interface Props {
 }
 
 export default function AlertMarkerLayer({ map, visible }: Props) {
-  const { data: alerts } = useAlerts();
+  const { data, isError } = useAlerts();
+  const alerts = isError ? undefined : data?.alerts; // no markers while NASA cannot be reached
   const layerRef = useRef<L.LayerGroup>(L.layerGroup());
 
   useEffect(() => {
@@ -46,9 +48,10 @@ export default function AlertMarkerLayer({ map, visible }: Props) {
 
       const marker = L.marker([a.lat, a.lon], { icon, zIndexOffset: 1000 });
       marker.bindTooltip(
-        `<div style="font-family:Inter,sans-serif;font-size:11px;line-height:1.5;color:#334155">
+        `<div style="font-family:var(--font-inter),sans-serif;font-size:11px;line-height:1.5;color:#334155">
           <b style="color:#DC2626">${escapeHtml(a.zone_name)}</b><br/>
-          FRP: ${a.frp.toFixed(1)} MW &middot; ${escapeHtml(a.confidence.toUpperCase())}
+          ${escapeHtml(fmtIST(a.detected_at))}<br/>
+          Fire power: ${a.frp_reported === false ? "not reported" : `${a.frp.toFixed(1)} MW`} &middot; ${escapeHtml(CONF_LABEL[a.confidence] ?? a.confidence)} confidence
         </div>`,
         { direction: "top", offset: [0, -8] }
       );

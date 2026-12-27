@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Trophy, Info, MapPinned, FlaskConical, Brain, BookOpen, CheckCircle2, AlertTriangle } from "lucide-react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Trophy, Info, MapPinned, FlaskConical, Brain, CheckCircle2, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/constants";
-import { ApiError, fetchJson } from "@/lib/fetchJson";
+import { fetchJson } from "@/lib/fetchJson";
+import { useLang } from "@/components/auth/LanguageProvider";
+import EnglishNote from "@/components/ui/english-note";
 
 /* ---------- data shapes (from /api/v1/model-info, built by scripts/data/build_model_metrics.py) ---------- */
 type Bench = {
@@ -25,13 +28,11 @@ type Info = {
   feature_importance: { name: string; label: string; category: string; importance: number }[];
   pipeline: { stage: string; desc: string }[];
   risk_tiers: { name: string; range: string; color: string }[];
-  rag_stats: { total_documents?: number; categories?: Record<string, number>; faiss_dimension?: number; faiss_total_vectors?: number };
-  research: { title: string; entries: number; categories: string[] }[];
 };
 
-const TABS = ["Paper results", "Live map model", "Extra checks", "What drives the model", "Chatbot knowledge"] as const;
+const TABS = ["Paper results", "Live map model", "Extra checks", "What drives the model"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICON = { "Paper results": Trophy, "Live map model": MapPinned, "Extra checks": FlaskConical, "What drives the model": Brain, "Chatbot knowledge": BookOpen };
+const TAB_ICON = { "Paper results": Trophy, "Live map model": MapPinned, "Extra checks": FlaskConical, "What drives the model": Brain };
 
 const f3 = (v: number) => v.toFixed(3);
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -41,24 +42,20 @@ const FEATURE_NAMES: Record<string, string> = {
 };
 
 export default function ModelMetrics() {
-  const [data, setData] = useState<Info | null>(null);
+  const { tx } = useLang();
   const [tab, setTab] = useState<Tab>("Paper results");
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    fetchJson<Info>(api("/api/v1/model-info"))
-      .then((d) => { if (alive) setData(d); })
-      .catch((e: unknown) => { if (alive) setError(e instanceof ApiError ? e.message : "Could not load model information"); });
-    return () => { alive = false; };
-  }, [attempt]);
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: ["model-info"],
+    queryFn: ({ signal }) => fetchJson<Info>(api("/api/v1/model-info"), { signal, timeoutMs: 60_000 }),
+    staleTime: 30 * 60_000, // changes only with a new release
+    refetchOnWindowFocus: false,
+  });
 
   if (!data && error) return (
     <div className="flex h-[70vh] flex-col items-center justify-center gap-3 px-6 text-center">
-      <p className="text-[15px] font-semibold text-slate-800">Could not load model information</p>
-      <p className="text-[13px] text-slate-500">{error}. Please check that the server is running and try again.</p>
-      <button onClick={() => { setError(null); setAttempt((a) => a + 1); }} className="rounded-lg bg-blue-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-700">Try again</button>
+      <p className="text-[15px] font-semibold text-slate-800">{tx("Could not load model information")}</p>
+      <p className="text-[13px] text-slate-500">{tx(error.message)}.</p>
+      <button onClick={() => refetch()} disabled={isFetching} className="rounded-lg bg-blue-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-50">{tx("Try again")}</button>
     </div>
   );
   if (!data) return <div className="flex h-[70vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" /></div>;
@@ -67,10 +64,11 @@ export default function ModelMetrics() {
     <div className="min-h-screen bg-slate-50/50">
       <div className="mx-auto max-w-6xl px-6 py-10">
         <header className="mb-6">
-          <h1 className="text-[28px] font-bold tracking-tight text-slate-900">Model Metrics</h1>
+          <h1 className="text-[28px] font-bold tracking-tight text-slate-900">{tx("Model Metrics")}</h1>
           <p className="mt-1 max-w-3xl text-[14px] leading-relaxed text-slate-500">
             Results from the research paper <span className="italic">“{data.paper.paper_title}”</span>. Every number here is read from the paper&apos;s saved result files.
           </p>
+          <EnglishNote className="mt-1" />
         </header>
 
         <nav className="mb-6 flex flex-wrap gap-1 border-b border-slate-200">
@@ -79,7 +77,7 @@ export default function ModelMetrics() {
             return (
               <button key={t} onClick={() => setTab(t)}
                 className={`-mb-px flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13px] font-medium transition-colors ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
-                <Icon className="h-3.5 w-3.5" />{t}
+                <Icon className="h-3.5 w-3.5" />{tx(t)}
               </button>
             );
           })}
@@ -89,7 +87,6 @@ export default function ModelMetrics() {
         {tab === "Live map model" && <LiveModel d={data} />}
         {tab === "Extra checks" && <Checks d={data} />}
         {tab === "What drives the model" && <Drivers d={data} />}
-        {tab === "Chatbot knowledge" && <Knowledge d={data} />}
 
         <p className="mt-10 text-[11px] text-slate-400">Source: {data.paper.source}. Copied on {data.paper.built}.</p>
       </div>
@@ -400,39 +397,6 @@ function Drivers({ d }: { d: Info }) {
         Calibration: after adjusting scores on late-2023 data, the average gap between predicted and actual fire share fell from {d.paper.calibration.ece_raw.toFixed(4)} to {d.paper.calibration.ece_cal.toFixed(4)}.
         This holds only for the 50/50 test sample, not for how often fires happen in real life.
       </Note>
-    </div>
-  );
-}
-
-function Knowledge({ d }: { d: Info }) {
-  const r = d.rag_stats;
-  const cats = Object.entries(r.categories ?? {});
-  const total = r.total_documents ?? 0;
-  return (
-    <div className="space-y-6">
-      <Note>These numbers describe the website chatbot&apos;s knowledge base, not the fire model.</Note>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Kpi label="Documents" value={String(total)} help="Entries the chatbot can search." />
-        <Kpi label="Search vectors" value={String(r.faiss_total_vectors ?? "–")} help="Entries in the search index." />
-        <Kpi label="Vector size" value={String(r.faiss_dimension ?? "–")} help="Numbers stored per entry." />
-      </div>
-      {cats.length > 0 && (
-        <Card title="Topics">
-          <div className="space-y-2">{cats.map(([c, n]) => <Bar key={c} label={c} value={n} max={Math.max(...cats.map(([, v]) => v))} text={String(n)} />)}</div>
-        </Card>
-      )}
-      {d.research.length > 0 && (
-        <Card title="Knowledge files">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {d.research.map((f) => (
-              <div key={f.title} className="rounded-lg bg-slate-50 p-3">
-                <p className="text-[13px] font-semibold text-slate-700">{f.title}</p>
-                <p className="text-[11px] text-slate-400">{f.entries} entries · {f.categories.join(", ")}</p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

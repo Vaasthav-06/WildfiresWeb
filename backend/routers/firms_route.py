@@ -19,7 +19,9 @@ def firms():
     key = (id(data), updated, len(data))
     with _lock:
         if _body["key"] != key:
-            _body["bytes"] = json.dumps({"detections": data, "updated": updated, "count": len(data)},
+            # available=false: NASA could not be reached. The empty list then does not mean "no fires".
+            _body["bytes"] = json.dumps({"detections": data, "updated": updated, "count": len(data),
+                                         "available": bool(updated)},
                                         separators=(",", ":")).encode()
             _body["key"] = key
         body = _body["bytes"]

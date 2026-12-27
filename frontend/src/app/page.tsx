@@ -8,6 +8,7 @@ import LayerControls from "@/components/panels/LayerControls";
 import BaseMapSwitch from "@/components/panels/BaseMapSwitch";
 import ForestFilter from "@/components/panels/ForestFilter";
 import TopRisksPanel from "@/components/panels/TopRisksPanel";
+import MobilePanels from "@/components/panels/MobilePanels";
 import HeatmapNotice from "@/components/overlays/HeatmapNotice";
 import { api } from "@/lib/constants";
 import { useLang } from "@/components/auth/LanguageProvider";
@@ -22,16 +23,22 @@ export default function Home() {
   const { lang, t } = useLang();
 
   return (
-    <main className="relative h-[calc(100vh-64px)] w-full overflow-hidden">
+    <main className="relative h-[calc(100dvh-65px)] w-full overflow-hidden">
       <h1 className="sr-only">{t("dashboard", "title")}</h1>
       <MapView />
       <HeatmapNotice />
       <BaseMapSwitch />
-      <ForestFilter />
-      <LayerControls />
       <TopBar />
-      <TopRisksPanel />
-      <Legend />
+      {/* Side columns: panels share the height and scroll instead of covering each other on low screens. */}
+      <div className="pointer-events-none absolute bottom-7 left-4 top-[88px] z-20 hidden w-60 flex-col justify-between gap-3 md:flex">
+        <ForestFilter />
+        <LayerControls />
+      </div>
+      <div className="pointer-events-none absolute bottom-6 right-4 top-[72px] z-20 hidden w-64 flex-col justify-between gap-3 md:flex">
+        <TopRisksPanel />
+        <div className="mt-auto shrink-0"><Legend /></div>
+      </div>
+      <MobilePanels />
       <PredictionModal />
       <a
         href={api(`/api/v1/reports/fire-risk?lang=${lang}`)}

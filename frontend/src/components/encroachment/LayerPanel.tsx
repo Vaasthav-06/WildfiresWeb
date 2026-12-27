@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, Layers } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import { INDEX_LABEL, gradient, type IndexKey, type Legend, type Overlay } from "@/lib/encroachment";
 
 interface Props {
@@ -61,6 +62,7 @@ function LegendBlock({ overlay, legend, before, after }: { overlay: Overlay; leg
 }
 
 export default function LayerPanel(p: Props) {
+  const { tx } = useLang();
   const [open, setOpen] = useState<boolean | null>(null);
   const body = open === null ? "hidden sm:block" : open ? "block" : "hidden";
   const o = p.overlay;
@@ -79,7 +81,7 @@ export default function LayerPanel(p: Props) {
       <button onClick={() => setOpen((v) => !(v ?? window.matchMedia("(min-width: 640px)").matches))} aria-expanded={open ?? undefined}
         className="flex w-full items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50">
         <Layers className="h-4 w-4 text-slate-500" />
-        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">Map layers</span>
+        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">{tx("Map layers")}</span>
         <ChevronDown className={`ml-auto h-4 w-4 text-slate-400 transition-transform ${open === null ? "sm:rotate-180" : open ? "rotate-180" : ""}`} />
       </button>
       <div className={`${body} max-h-[calc(100dvh-14rem)] space-y-3 overflow-y-auto p-3`}>
@@ -91,7 +93,7 @@ export default function LayerPanel(p: Props) {
               <label key={k.kind} className={`flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 ${o.kind === k.kind ? "bg-slate-100" : "hover:bg-slate-50"} ${disabled ? "cursor-not-allowed opacity-40" : ""}`}>
                 <input type="radio" name="overlay" aria-label={k.label} className="mt-0.5 accent-emerald-600" checked={o.kind === k.kind} disabled={disabled} onChange={() => pick(k.kind)} />
                 <span>
-                  <span className="block text-[12.5px] font-semibold text-slate-800">{k.label}</span>
+                  <span className="block text-[12.5px] font-semibold text-slate-800">{tx(k.label)}</span>
                   <span className="block text-[11px] text-slate-500">{k.hint}</span>
                 </span>
               </label>
@@ -133,14 +135,14 @@ export default function LayerPanel(p: Props) {
 
         {o.kind !== "none" && (
           <label className="block text-[11.5px] text-slate-600">
-            Opacity {Math.round(p.opacity * 100)}%
+            {tx("Opacity")} {Math.round(p.opacity * 100)}%
             <input type="range" min={0.2} max={1} step={0.05} value={p.opacity} onChange={(e) => p.onOpacity(Number(e.target.value))} className="mt-0.5 w-full accent-emerald-600" />
           </label>
         )}
 
         <label className="flex items-center gap-2 border-t border-slate-100 pt-2.5 text-[12px] font-medium text-slate-700">
           <input type="checkbox" className="accent-emerald-600" checked={p.showPatches} onChange={(e) => p.onShowPatches(e.target.checked)} />
-          Show change patches (outlines)
+          {tx("Show change patches (outlines)")}
         </label>
 
         {p.legend && o.kind !== "none" && (

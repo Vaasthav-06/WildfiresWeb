@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/constants";
-import { fetchJson } from "@/lib/fetchJson";
+import { ApiError, fetchJson } from "@/lib/fetchJson";
 import { INDIA_OUTLINE_URL, inside, outerRings, type OutlineGeoJSON } from "@/lib/indiaOutline";
 
 export interface FireDetection {
@@ -22,11 +22,13 @@ export function useActiveFires(enabled: boolean) {
     enabled,
     staleTime: 15 * 60_000,
     refetchInterval: enabled ? 15 * 60_000 : false,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const [fd, gj] = await Promise.all([
-        fetchJson<{ detections: FireDetection[]; updated: string }>(api("/api/v1/firms")),
+        fetchJson<{ detections: FireDetection[]; updated: string; available?: boolean }>(api("/api/v1/firms"), { signal, timeoutMs: 30_000 }),
         fetchJson<OutlineGeoJSON>(INDIA_OUTLINE_URL),
       ]);
+      // No download time = NASA could not be reached. That is not the same as "no fires".
+      if (fd.available === false || !fd.updated) throw new ApiError("NASA fire data cannot be reached right now", 503);
       const rings = outerRings(gj);
       const fires = (fd.detections ?? []).filter((d) => rings.some((r) => inside(d.lon, d.lat, r)));
       return { fires, updated: fd.updated };

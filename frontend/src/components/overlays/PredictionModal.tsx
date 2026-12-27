@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useAppStore } from "@/stores/appStore";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import { usePrediction } from "@/hooks/usePrediction";
 import { PANEL } from "@/lib/constants";
 import { riskBand } from "@/lib/risk";
+import { useLang } from "@/components/auth/LanguageProvider";
 import { m as motion, AnimatePresence } from "framer-motion";
 import { X, Thermometer, Droplets, Wind, MapPin, Activity } from "lucide-react";
 
@@ -24,11 +25,19 @@ export default function PredictionModal() {
   const predictionMode = useAppStore((s) => s.predictionMode);
   const { data: heatmap } = useHeatmap();
   const { data: weather, error: predictionError } = usePrediction(selectedPoint?.lat ?? null, selectedPoint?.lon ?? null);
+  const { lang, tx } = useLang();
   const open = predictionMode && selectedPoint !== null;
 
   const closeModal = () => {
     useAppStore.setState({ predictionMode: false, selectedPoint: null });
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") useAppStore.setState({ predictionMode: false, selectedPoint: null }); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   // Nearest heatmap cell, shown only as a small note (and only if one is close to the point).
   const nearest = useMemo(() => {
@@ -57,18 +66,21 @@ export default function PredictionModal() {
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.96, y: 8 }}
             transition={{ duration: 0.2 }}
-            className={`${PANEL} relative w-80 p-5`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={tx("Point Analysis")}
+            className={`${PANEL} relative w-80 max-w-[calc(100vw-2rem)] p-5`}
             onClick={(e) => e.stopPropagation()}
           >
-            <button onClick={closeModal} className="absolute right-4 top-4 text-slate-400 hover:text-slate-600">
+            <button onClick={closeModal} aria-label={tx("Close")} className="absolute right-4 top-4 text-slate-400 hover:text-slate-600">
               <X className="h-4 w-4" />
             </button>
 
-            <p className="mb-4 text-[11px] font-bold uppercase tracking-widest text-slate-400">Point Analysis</p>
+            <p className="mb-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">{tx("Point Analysis")}</p>
 
             {predictionError ? (
               <div role="alert" className="rounded-lg bg-red-50 px-3 py-3 text-[12px] text-red-700">
-                {predictionError.message}
+                {tx(predictionError.message)}
               </div>
             ) : weather?.water_body ? (
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
@@ -76,8 +88,8 @@ export default function PredictionModal() {
                   <Droplets className="h-6 w-6 text-blue-600" />
                 </div>
                 <div>
-                  <h3 className="text-[14px] font-bold text-slate-800">Water Body Detected</h3>
-                  <p className="mt-1 text-[12px] text-slate-500">Fire predictions are disabled for coordinates located over water.</p>
+                  <h3 className="text-[14px] font-bold text-slate-800">{tx("Water Body Detected")}</h3>
+                  <p className="mt-1 text-[12px] text-slate-500">{tx("Fire predictions are disabled for coordinates located over water.")}</p>
                 </div>
               </div>
             ) : modelRisk === null ? (
@@ -114,8 +126,8 @@ export default function PredictionModal() {
 
                 <div className="rounded-lg bg-slate-50 p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[13px] text-slate-500">Fire risk score</span>
-                    <span className="text-[13px] font-semibold text-slate-700">{band.label}</span>
+                    <span className="text-[13px] text-slate-500">{tx("Fire risk score")}</span>
+                    <span className="text-[13px] font-semibold text-slate-700">{lang === "hi" ? band.labelHi : band.label}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="h-2 flex-1 rounded-full bg-slate-200">
@@ -136,8 +148,8 @@ export default function PredictionModal() {
                 <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
                   <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                   <span className="text-[12px] text-blue-700">
-                    Model score for this exact point from live Open-Meteo weather.
-                    {nearest && <> Map cell here: {nearest.risk.toFixed(1)}%.</>}
+                    Model score for this spot (0.1° cell) from live Open-Meteo weather. Not the exact chance of a fire.
+                    {nearest && <> The 0.5° map cell here shows {nearest.risk.toFixed(1)}%.</>}
                   </span>
                 </div>
               </div>
