@@ -31,6 +31,11 @@ const nextConfig = {
     ];
   },
 
+  // The old, unlinked map page. Reserve Fire Alerts replaced it. (Files under /gis/ are not affected.)
+  async redirects() {
+    return [{ source: "/gis", destination: "/gis-portal", permanent: false }];
+  },
+
   compiler: {
     removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },

@@ -35,6 +35,7 @@ export default function NdviChart({ points, summary, color }: { points: YearPoin
   }, [points, summary.slope_per_year]);
 
   const { x, y, ticks, x0, x1, fit } = geo;
+  const digits = ticks.every((t) => Math.abs(t * 100 - Math.round(t * 100)) < 1e-6) ? 2 : 3;  // 0.825 must not read 0.82
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.year).toFixed(1)},${y(p.ndvi).toFixed(1)}`).join(" ");
   const area = `${line} L${x(x1)},${H - PAD.b} L${x(x0)},${H - PAD.b} Z`;
   const h = hover !== null ? points[hover] : null;
@@ -66,7 +67,7 @@ export default function NdviChart({ points, summary, color }: { points: YearPoin
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="#E2E8F0" />
-            <text x={PAD.l - 8} y={y(t) + 4} textAnchor="end" className="fill-slate-500 text-[11px] tabular-nums">{t.toFixed(2)}</text>
+            <text x={PAD.l - 8} y={y(t) + 4} textAnchor="end" className="fill-slate-500 text-[11px] tabular-nums">{t.toFixed(digits)}</text>
           </g>
         ))}
         {points.map((p) => (

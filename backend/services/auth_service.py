@@ -3,7 +3,7 @@ import bcrypt
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
 from backend import settings
-from backend.services.database import execute, execute_returning, query_strict
+from backend.services.database import execute, execute_returning, execute_strict, query_strict
 
 logger = logging.getLogger(__name__)
 
@@ -120,5 +120,5 @@ def update_user(user_id: int, **kwargs) -> bool:
 
     set_clause = ", ".join(f"{k} = %s" for k in updates)
     values = list(updates.values()) + [user_id]
-    rows = execute(f"UPDATE users SET {set_clause} WHERE id = %s", tuple(values))
+    rows = execute_strict(f"UPDATE users SET {set_clause} WHERE id = %s", tuple(values))
     return rows > 0

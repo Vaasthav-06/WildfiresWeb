@@ -7,6 +7,8 @@ import { CONF_LABEL, fmtCoord, fmtIST, googleMapsUrl, timeAgo, type Selection } 
 
 const OSM_LABEL = { village: "Village", office: "Police / public office", place: "Named place", road: "Road", water: "River / lake" };
 
+const IST = { timeZone: "Asia/Kolkata" } as const;
+
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-3 text-[11.5px]">
@@ -38,10 +40,11 @@ function describe(s: Selection): { tag: string; tone: string; title: string; lat
     case "past": {
       const [lat, lon, date, hhmm, c, frp, st] = s.p;
       const t = String(hhmm).padStart(4, "0");
+      const seen = new Date(`${date}T${t.slice(0, 2)}:${t.slice(2)}:00Z`); // the archive stores UTC
       return {
-        tag: "Past fire", tone: "text-orange-600", title: date, lat, lon,
+        tag: "Past fire", tone: "text-orange-600", title: seen.toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", year: "numeric" }), lat, lon,
         rows: [
-          ["Time", `${t.slice(0, 2)}:${t.slice(2)} UTC`],
+          ["Time", `${seen.toLocaleTimeString("en-IN", { ...IST, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} IST`],
           ["Where", st === "i" ? "Inside the fence" : "In the watch ring"],
           ["Confidence", CONF_LABEL[c] ?? c],
           ["Fire power", `${frp.toFixed(1)} MW`],

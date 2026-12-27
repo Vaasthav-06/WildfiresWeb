@@ -29,6 +29,8 @@ _scheduler_interval = 86400  # 24 hours
 
 _sat_limit = rate_limit("satellite", settings.RATE_SATELLITE_PER_HOUR, 3600, "satellite measurements")
 _img_limit = rate_limit("satellite-image", settings.RATE_SAT_IMAGE_PER_HOUR, 3600, "satellite pictures")
+_scan_day = rate_limit("scan-day", settings.RATE_SCAN_PER_DAY, 86400, "comparisons today")
+_img_day = rate_limit("image-day", settings.RATE_SAT_IMAGE_PER_DAY, 86400, "satellite pictures today")
 
 
 def _strict(sql: str, params: tuple = None) -> list[dict]:
@@ -100,7 +102,7 @@ def get_scan_history(limit: int = Query(20, ge=1, le=100)):
     ]
 
 
-@router.post("/scan", dependencies=[Depends(_sat_limit)])
+@router.post("/scan", dependencies=[Depends(_sat_limit), Depends(_scan_day)])
 def run_scan(req: ScanRequest):
     try:
         before, after, source = _periods(req)
@@ -131,7 +133,7 @@ def run_scan(req: ScanRequest):
     return result.to_dict()
 
 
-@router.get("/ndvi-image", dependencies=[Depends(_img_limit)])
+@router.get("/ndvi-image", dependencies=[Depends(_img_limit), Depends(_img_day)])
 def ndvi_image(zone_id: int, start: date, end: date):
     """PNG of the measured per-pixel median NDVI of a zone in one period."""
     try:
@@ -143,6 +145,8 @@ def ndvi_image(zone_id: int, start: date, end: date):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
     try:
         png = get_provider().ndvi_image(json.loads(rows[0]["geojson"]), start, end)
+    except SatelliteBusy:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy with other satellite measurements. Try again in a minute.")
     except (SatelliteBudgetExceeded, SatelliteServiceError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     if png is None:

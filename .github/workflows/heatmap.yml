@@ -1,9 +1,12 @@
-# Builds the fire risk heatmap 4 times a day and publishes it on the heatmap-data branch,
-# which the server reads (HEATMAP_SNAPSHOT_URL). About 1,100 weather places per run.
+# Builds the fire risk heatmap once a day and publishes it on the heatmap-data branch, which the server reads
+# (HEATMAP_SNAPSHOT_URL). The map needs the weather of 12:00 UTC the day before, so a new one is due just after
+# midnight UTC (5:30 AM in India). GitHub often starts scheduled jobs hours late or skips one, so there are several
+# tries; a try stops at once when today's map is already published. About 1,100 weather places per map.
 name: heatmap
 on:
   schedule:
-    - cron: "20 1,7,13,19 * * *"
+    - cron: "10,40 0-5 * * *"
+    - cron: "20 7,10,13,19 * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,14 +16,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Is today's map already there?
+        id: check
+        run: |
+          need="$(date -u -d yesterday +%Y-%m-%d)T12:00Z"
+          have="$(curl -fsS --max-time 30 "https://raw.githubusercontent.com/${{ github.repository }}/heatmap-data/heatmap.json?t=$(date +%s)" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("weather_time", ""))' || true)"
+          echo "needed: $need, published: $have"
+          if [ "$need" = "$have" ] && [ "${{ github.event_name }}" = "schedule" ]; then echo "build=no" >> "$GITHUB_OUTPUT"; else echo "build=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.check.outputs.build == 'yes'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.build == 'yes'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pandas pyarrow scikit-learn xgboost joblib shapely requests
+      - if: steps.check.outputs.build == 'yes'
+        run: pip install numpy pandas pyarrow scikit-learn xgboost joblib shapely requests
       - name: Build heatmap
+        if: steps.check.outputs.build == 'yes'
         run: python scripts/data/build_heatmap_snapshot.py "$RUNNER_TEMP/heatmap.json"
       - name: Publish to the heatmap-data branch
+        if: steps.check.outputs.build == 'yes'
         run: |
           mkdir "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
           cp ../heatmap.json .

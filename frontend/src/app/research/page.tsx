@@ -91,12 +91,21 @@ export default function ResearchPage() {
     const onScroll = () => {
       setShowScroll(window.scrollY > 600);
       let cur = "";
-      document.querySelectorAll("main h1, main h2, main h3").forEach((el) => { if (el.getBoundingClientRect().top < 160) cur = el.id; });
+      const all = document.querySelectorAll("main h1[id], main h2[id], main h3[id]");
+      all.forEach((el) => { if (el.getBoundingClientRect().top < 160) cur = el.id; });
+      // The last section is short and cannot reach the top, so the end of the page counts as that section.
+      if (all.length && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) cur = all[all.length - 1].id;
       setActiveId(cur);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  // A link to a section (/research#v-results): the text arrives after the page, so go there once it is drawn.
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (content && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [content]);
 
   const tocHeadings = useMemo(() => headings.filter((h) => h.level <= 3), [headings]);
 
@@ -107,7 +116,7 @@ export default function ResearchPage() {
         <aside className="hidden w-56 shrink-0 lg:block">
           <div className="sticky top-24 pt-16">
             <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 mb-4">{tx("Contents")}</p>
-            <nav className="space-y-0 border-l-2 border-slate-100 pl-3">
+            <nav aria-label={tx("Contents")} className="max-h-[calc(100vh-13rem)] space-y-0 overflow-y-auto border-l-2 border-slate-100 pl-3 pb-4">
               {tocHeadings.map((h) => (
                 <a
                   key={h.id}
@@ -156,7 +165,7 @@ export default function ResearchPage() {
       </div>
 
       {showScroll && (
-        <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label={tx("Back to top")}
           className="fixed bottom-6 right-6 z-50 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-lg hover:bg-blue-700 transition-colors">
           <ArrowUp className="h-4 w-4" />
         </button>

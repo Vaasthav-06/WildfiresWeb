@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Flame, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Flame, MinusCircle, RefreshCw, XCircle } from "lucide-react";
 import { useLang } from "@/components/auth/LanguageProvider";
 import {
   MONTHS, ageMinutes, fmtIST, timeAgo,
@@ -22,11 +22,18 @@ interface Props {
   selectedId: string | null;
   onPickFire: (d: Detection) => void;
   history: HistoryIndex | undefined;
+  /** Set when the past-fires overview could not be loaded; calling it tries again. */
+  onHistoryRetry?: () => void;
   year: number | null;
   onYear: (y: number | null) => void;
 }
 
 const DAY_OPTIONS = [1, 2, 3, 5];
+
+// History charts: tallest bar in px. Labels need the rest of the chart's height, so bars never get squeezed.
+const YEAR_BAR_PX = 84;
+const MONTH_BAR_PX = 50;
+const MIN_SEASON_FIRES = 20; // fewer fires than this say nothing about a season
 
 function Kpi({ label, value, tone = "slate" }: { label: string; value: string; tone?: "red" | "amber" | "slate" }) {
   const { tx } = useLang();
@@ -55,7 +62,7 @@ function LiveTab(p: Props) {
               onClick={() => p.onDays(d)}
               className={`flex-1 rounded-md py-1 text-[11.5px] font-semibold ${p.days === d ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
             >
-              {d === 1 ? "24 h" : `${d} days`}
+              {tx(d === 1 ? "24 h" : `${d} days`)}
             </button>
           ))}
         </div>
@@ -137,9 +144,9 @@ function LiveTab(p: Props) {
               <ul className="space-y-1">
                 {p.fires.sources.map((src) => (
                   <li key={src.id} className="flex items-center gap-1.5">
-                    {src.ok ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <XCircle className="h-3 w-3 text-red-500" />}
+                    {src.no_data ? <MinusCircle className="h-3 w-3 text-slate-400" /> : src.ok ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <XCircle className="h-3 w-3 text-red-500" />}
                     <span className="flex-1">{src.label}</span>
-                    <span className="tabular-nums">{src.ok ? `${src.detections_india.toLocaleString("en-IN")} in India` : "unavailable"}</span>
+                    <span className="tabular-nums">{src.no_data ? "no data from NASA" : src.ok ? `${src.detections_india.toLocaleString("en-IN")} in India` : "unavailable"}</span>
                   </li>
                 ))}
               </ul>
@@ -154,7 +161,7 @@ function LiveTab(p: Props) {
   );
 }
 
-function HistoryTab({ region, history, year, onYear }: Props) {
+function HistoryTab({ region, history, onHistoryRetry, year, onYear }: Props) {
   const { tx } = useLang();
   const h = history?.regions[region.id];
   const data = useMemo(() => {
@@ -179,12 +186,18 @@ function HistoryTab({ region, history, year, onYear }: Props) {
     return { years, months };
   }, [h, history]);
 
+  if (!history && onHistoryRetry) return (
+    <div role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-[12.5px] text-red-700">
+      {tx("Could not load past fires")}. <button onClick={onHistoryRetry} className="font-semibold underline">{tx("Try again")}</button>
+    </div>
+  );
   if (!history) return <div className="m-4 h-40 animate-pulse rounded-lg bg-slate-100" />;
   if (!h || !data) return <p className="p-4 text-[12px] text-slate-500">No archive data for this area.</p>;
 
   const maxY = Math.max(1, ...data.years.map((d) => d.inside + d.ring));
   const maxM = Math.max(1, ...data.months);
   const peak = data.months.indexOf(Math.max(...data.months));
+  const seasonal = h.inside >= MIN_SEASON_FIRES;
   const lastMonth = Number(history.last_date.slice(5, 7));
 
   return (
@@ -214,8 +227,8 @@ function HistoryTab({ region, history, year, onYear }: Props) {
                 className={`group flex h-full flex-1 flex-col justify-end ${dim ? "opacity-35" : ""}`}
               >
                 <span className="mb-0.5 text-center text-[9.5px] tabular-nums text-slate-500">{d.inside + d.ring}</span>
-                <span className="w-full rounded-t-sm bg-amber-300" style={{ height: `${(d.ring / maxY) * 88}%` }} />
-                <span className={`w-full ${sel ? "bg-red-700" : "bg-red-500 group-hover:bg-red-600"}`} style={{ height: `${(d.inside / maxY) * 88}%` }} />
+                <span className="w-full shrink-0 rounded-t-sm bg-amber-300" style={{ height: (d.ring / maxY) * YEAR_BAR_PX }} />
+                <span className={`w-full shrink-0 ${sel ? "bg-red-700" : "bg-red-500 group-hover:bg-red-600"}`} style={{ height: (d.inside / maxY) * YEAR_BAR_PX }} />
                 <span className="mt-1 text-center text-[10px] text-slate-500">{String(d.y).slice(2)}</span>
               </button>
             );
@@ -233,14 +246,15 @@ function HistoryTab({ region, history, year, onYear }: Props) {
         <div className="flex h-[70px] items-end gap-1">
           {data.months.map((v, i) => (
             <div key={i} className="flex h-full flex-1 flex-col justify-end" title={`${MONTHS[i]}: ${v} fires`}>
-              <span className={`w-full rounded-t-sm ${i === peak ? "bg-red-600" : "bg-slate-300"}`} style={{ height: `${(v / maxM) * 100}%`, minHeight: v ? 2 : 0 }} />
+              <span className={`w-full shrink-0 rounded-t-sm ${seasonal && i === peak ? "bg-red-600" : "bg-slate-300"}`} style={{ height: (v / maxM) * MONTH_BAR_PX, minHeight: v ? 2 : 0 }} />
               <span className="mt-1 text-center text-[9.5px] text-slate-500">{MONTHS[i][0]}</span>
             </div>
           ))}
         </div>
-        {data.months[peak] > 0 && (
-          <p className="mt-1.5 text-[11px] text-slate-500">Most fires happen in <b className="text-slate-700">{MONTHS[peak]}</b>.</p>
-        )}
+        <p className="mt-1.5 text-[11px] text-slate-500">
+          {seasonal ? <>Most fires happen in <b className="text-slate-700">{MONTHS[peak]}</b>.</>
+            : <>{tx("Too few fires inside to show a season")}: {h.inside}</>}
+        </p>
       </div>
 
       <p className="text-[10.5px] leading-relaxed text-slate-400">
@@ -293,7 +307,7 @@ function DetailsTab({ region }: Props) {
           </tbody>
         </table>
       </div>
-      <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-[11.5px]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11.5px]">
         <dt className="text-slate-500">{tx("State")}</dt><dd className="text-right text-slate-800">{region.state}</dd>
         <dt className="text-slate-500">{tx("Elevation")}</dt><dd className="text-right text-slate-800">{region.elevation_m[0]}–{region.elevation_m[1]} m (SRTM)</dd>
         <dt className="text-slate-500">Latitude</dt><dd className="text-right font-mono text-slate-800">{s.toFixed(3)}°–{n.toFixed(3)}° N</dd>

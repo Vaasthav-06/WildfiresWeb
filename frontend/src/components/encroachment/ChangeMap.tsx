@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useImageBounds } from "@/hooks/useEncroachment";
@@ -28,6 +28,10 @@ interface Props {
 }
 
 const BASE = "https://server.arcgisonline.com/ArcGIS/rest/services";
+
+// Scale bar beside the zoom buttons (they stay free of the layer panel) and a readable map credit.
+const MAP_CLASS = "absolute inset-0 z-0 cursor-crosshair bg-slate-900 [&_.leaflet-control-scale]:absolute [&_.leaflet-control-scale]:bottom-5 [&_.leaflet-control-scale]:right-12 " +
+  "[&_.leaflet-control-attribution]:bg-white/75! [&_.leaflet-control-attribution]:opacity-90!";
 
 /** Saved map image of a layer; `v` makes browsers fetch new ones when the analysis changes. */
 function imageUrl(region: string, before: number, after: number, overlay: Overlay, v: string,
@@ -149,15 +153,21 @@ export default function ChangeMap(props: Props) {
     return () => { map.off("move zoom resize", update); clear(); };
   }, [swipe]);
 
+  // With the patches switched off, the one picked from the list is still drawn.
+  const drawn = useMemo(
+    () => (showPatches ? patches : patches.filter((f) => f.properties.id === selectedId)),
+    [patches, showPatches, selectedId],
+  );
+
   // Change patches (canvas renderer: fast with thousands of polygons).
   useEffect(() => {
     const map = mapRef.current;
     patchLayer.current?.remove();
     patchLayer.current = null;
     byId.current.clear();
-    if (!map || !showPatches || !patches.length) return;
+    if (!map || !drawn.length) return;
     // The map uses preferCanvas, so these polygons are drawn on one canvas.
-    const layer = L.geoJSON({ type: "FeatureCollection", features: patches } as GeoJSON.FeatureCollection, {
+    const layer = L.geoJSON({ type: "FeatureCollection", features: drawn } as GeoJSON.FeatureCollection, {
       style: (f) => {
         const p = (f as unknown as Patch).properties;
         return { color: p.color, weight: 1.5, fillColor: p.color, fillOpacity: 0.35 };
@@ -170,7 +180,7 @@ export default function ChangeMap(props: Props) {
       },
     }).addTo(map);
     patchLayer.current = layer;
-  }, [patches, showPatches]);
+  }, [drawn]);
 
   // Highlight the selected patch.
   useEffect(() => {
@@ -179,13 +189,19 @@ export default function ChangeMap(props: Props) {
       l.setStyle({ weight: sel ? 4 : 1.5, fillOpacity: sel ? 0.55 : 0.35, color: sel ? "#FFFFFF" : (l.options.fillColor as string) });
       if (sel) l.bringToFront();
     });
-  }, [selectedId, patches, showPatches]);
+  }, [selectedId, drawn]);
 
   // Zoom to a patch picked from the list.
   useEffect(() => {
     const map = mapRef.current;
     const l = focus && (byId.current.get(focus.id) as unknown as L.Polygon | undefined);
-    if (map && l) map.flyToBounds(l.getBounds(), { maxZoom: 16, padding: [120, 120], duration: 0.7 });
+    if (!map || !l) return;
+    // On wide screens keep the patch clear of the side panels and the patch card at the bottom.
+    const wide = map.getSize().x >= 1024;
+    map.flyToBounds(l.getBounds(), {
+      maxZoom: 16, duration: 0.7,
+      ...(wide ? { paddingTopLeft: [390, 90], paddingBottomRight: [300, 370] } : { padding: [60, 60] }),
+    });
   }, [focus]);
 
   // Marker for the inspected point.
@@ -197,5 +213,5 @@ export default function ChangeMap(props: Props) {
       : null;
   }, [point]);
 
-  return <div ref={el} className="absolute inset-0 z-0 cursor-crosshair bg-slate-900" aria-label="Map of forest change" />;
+  return <div ref={el} className={MAP_CLASS} aria-label="Map of forest change" />;
 }

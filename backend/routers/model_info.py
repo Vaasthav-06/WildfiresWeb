@@ -42,8 +42,8 @@ def _model_info():
     ]
 
     pipeline = [
-        {"stage": "Live weather", "desc": "Open-Meteo gives the current temperature, humidity and wind speed for each 0.5° map cell (about 1,100 places, several times a day; the map shows when it was last updated)"},
-        {"stage": "Inputs", "desc": "Month (sine/cosine), VPD and VPD x wind are worked out from the weather; EVI and elevation come from the nearest research grid cell"},
+        {"stage": "Weather", "desc": "Open-Meteo gives the temperature, humidity and wind speed of 5:30 PM (12:00 UTC) the day before for each 0.5° map cell (about 1,100 places). The model was trained on that same hour"},
+        {"stage": "Inputs", "desc": "The month (sine/cosine) comes from the date; VPD and VPD x wind are worked out from the weather; elevation and vegetation (EVI) come from the nearest research grid cell. EVI is the average of the month before over 2018-2025 (NASA MODIS)"},
         {"stage": "Model score", "desc": "The XGBoost model gives a fire-risk score from 0 to 100% for each cell"},
         {"stage": "Risk bands", "desc": "Each score is put in one of 8 bands, from Very Low (under 20%) to Extreme (90% and over)"},
     ]

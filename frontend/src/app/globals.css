@@ -88,6 +88,8 @@
 .risk-card-pop { animation: risk-card-pop 0.18s ease-out; }
 .risk-map .leaflet-control-scale-line { border-color: rgba(255,255,255,0.5); background: rgba(15,23,42,0.55); color: rgba(255,255,255,0.8); font-size: 10px; }
 .leaflet-control-attribution { font-size: 10px !important; opacity: 0.5 !important; background: transparent !important; }
+.risk-map .leaflet-control-attribution { opacity: 1 !important; background: rgba(15,23,42,.6) !important; color: #cbd5e1; }
+.risk-map .leaflet-control-attribution a { color: #93c5fd; }
 
 .gis-permanent-label {
   background: rgba(255,255,255,0.9) !important;
@@ -119,7 +121,13 @@
 .gis-map .leaflet-tooltip.gis-label::before { display: none; }
 .gis-map.gis-labels .leaflet-tooltip.gis-label,
 .gis-map .leaflet-tooltip.gis-label.gis-label-hover { display: block; }
-/* hide hairline gaps between tiles on 125 %/150 % display scaling */
-.gis-map .leaflet-tile-container img.leaflet-tile { width: 257px !important; height: 257px !important; }
+/* hide hairline gaps between tiles on 125 %/150 % display scaling; normal blending, because Leaflet's
+   "plus-lighter" would draw the 1 px where tiles overlap twice as bright */
+.gis-map .leaflet-tile-container img.leaflet-tile { width: 257px !important; height: 257px !important; mix-blend-mode: normal; }
+/* no focus box around a whole park or river after a click (its tooltip already shows the focus) */
+.gis-map .leaflet-fences-pane path:focus, .gis-map .leaflet-osmLines-pane path:focus { outline: none; }
+/* pointer on a fire dot: the dot wins over the park or village below it */
+.gis-map.gis-on-fire, .gis-map.gis-on-fire .leaflet-interactive { cursor: pointer; }
+.gis-map.gis-on-fire .gis-tip:not(.gis-fire-tip) { visibility: hidden; }
 .gis-map .leaflet-control-attribution { opacity: .85 !important; background: rgba(255,255,255,.7) !important; color: #334155; }
 .gis-map .leaflet-control-scale-line { border-color: #334155; background: rgba(255,255,255,.75); font-size: 10px; }

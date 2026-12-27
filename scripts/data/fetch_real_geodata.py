@@ -69,9 +69,10 @@ def elevation_range(geom):
 
 
 def load_fires():
-    frames = [pd.read_csv(p, usecols=["latitude", "longitude", "acq_date"])
+    frames = [pd.read_csv(p, usecols=["latitude", "longitude", "acq_date", "acq_time", "type"])
               for p in (RAW / "filtered_2018_2025.csv", RAW / "filtered_2024_2026.csv") if p.exists()]
-    return pd.concat(frames).drop_duplicates()
+    df = pd.concat(frames)  # vegetation fires only, counted once, as in build_fire_history.py
+    return df[df["type"] == 0].drop_duplicates(["latitude", "longitude", "acq_date", "acq_time"])
 
 
 def fire_stats(geom, fires):
@@ -171,8 +172,7 @@ def main():
         write(PUBLIC / "gis" / "boundaries" / f"{rid}_boundary.geojson",
               [feature(geom, {**props, "layer_type": "boundary"})], name=cfg["name"],
               center=[round(geom.centroid.y, 4), round(geom.centroid.x, 4)])
-        if rid != "kukrail":
-            reserves.append(feature(geom, props))
+        reserves.append(feature(geom, props))
         if official:
             outer = polygon_of(*cfg["reserve"])
             for zone_type, zname, g in (("core_zone", cfg["name"], geom), ("buffer_zone", cfg["reserve_name"], outer)):

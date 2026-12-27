@@ -8,7 +8,7 @@
     "elevation_min_m": 264,
     "elevation_max_m": 1159,
     "fires": {
-      "detections": 1009,
+      "detections": 1005,
       "peak_months": [
         3,
         4,
@@ -64,7 +64,7 @@
     "elevation_min_m": 38,
     "elevation_max_m": 519,
     "fires": {
-      "detections": 561,
+      "detections": 560,
       "peak_months": [
         2,
         3,

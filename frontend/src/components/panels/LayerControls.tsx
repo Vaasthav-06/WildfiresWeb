@@ -32,7 +32,7 @@ export function LayerControlsBody() {
   const fireNote = !s.firmsVisible ? "NASA FIRMS" : fires.isLoading ? tx("Loading...")
     : fires.isError || !fires.data ? tx("Not available")
     : `${fires.data.fires.length.toLocaleString("en-IN")} in mainland India · NASA ${ageMinutes(fires.data.updated) > 120 ? "last reached" : "checked"} ${fmtIST(fires.data.updated)}`;
-  const alertNote = alerts.isError ? tx("Not available") : alerts.data ? `${alerts.data.total} in the last 24 h` : tx("Loading...");
+  const alertNote = alerts.isError ? tx("Not available") : alerts.data ? `${alerts.data.total} ${tx("in the last 24 h")}` : tx("Loading...");
 
   return (
     <div>

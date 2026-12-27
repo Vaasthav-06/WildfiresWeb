@@ -17,7 +17,8 @@ router = APIRouter(prefix="/api/v1", tags=["heatmap"])
 _heatmap_cache: list[dict] = []
 _cache_time: str = ""
 _cache_epoch: float = 0.0  # time.time() of the cached heatmap
-_cache_missing: int = 0  # grid points left out because they had no live weather
+_cache_weather: str | None = None  # hour of the weather used; None for maps published before 27 Dec 2026
+_cache_missing: int = 0  # grid points left out because they had no weather data
 _refreshing: bool = False  # a refresh is running (the first one takes a few minutes, see predictor pacing)
 _lock = threading.Lock()
 
@@ -29,6 +30,10 @@ RETRY_SECONDS = int(os.environ.get("HEATMAP_RETRY_SECONDS", "900"))  # after an 
 # A complete heatmap is kept over an incomplete newer one until it is this old; older ones are not shown.
 MAX_STALE_SECONDS = int(os.environ.get("HEATMAP_MAX_STALE_SECONDS", "21600"))
 
+# The map depends only on the day (weather of 12:00 UTC the day before), so it stays right for the whole day. The next
+# one can be some hours late (GitHub delays scheduled jobs); the page always names the weather hour it was made from.
+MAX_AGE_DAILY_SECONDS = int(os.environ.get("HEATMAP_MAX_AGE_DAILY_SECONDS", "108000"))  # 30 h
+
 # Set on the deployed server: read the heatmap that .github/workflows/heatmap.yml publishes instead of
 # asking Open-Meteo for the whole grid from a shared address (which ran out of the daily limit).
 SNAPSHOT_URL = os.environ.get("HEATMAP_SNAPSHOT_URL", "")
@@ -36,17 +41,21 @@ SNAPSHOT_POLL_SECONDS = 600
 if SNAPSHOT_URL:
     MAX_STALE_SECONDS = max(MAX_STALE_SECONDS, 43200)  # built every 6 h, and scheduled runs can be late
 
-# The last heatmap built from live weather is kept on disk, so a restart shows real data (with its time).
+# The last heatmap built from real weather is kept on disk, so a restart shows real data (with its time).
 _CACHE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "cache" / "heatmap.json"
 
 
+def _max_age(weather_time: str | None) -> int:
+    return MAX_AGE_DAILY_SECONDS if weather_time else MAX_STALE_SECONDS
+
+
 def _load_saved() -> None:
-    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing
+    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing, _cache_weather
     try:
         saved = json.loads(_CACHE_FILE.read_text())
-        if time.time() - saved["epoch"] < MAX_STALE_SECONDS:
+        if time.time() - saved["epoch"] < _max_age(saved.get("weather_time")):
             _heatmap_cache, _cache_time = saved["points"], saved["generated_at"]
-            _cache_epoch, _cache_missing = saved["epoch"], saved["missing"]
+            _cache_epoch, _cache_missing, _cache_weather = saved["epoch"], saved["missing"], saved.get("weather_time")
     except (OSError, ValueError, KeyError):
         pass
 
@@ -102,7 +111,7 @@ def _save(saved: dict) -> None:
 
 
 def _refresh_cache() -> bool:
-    """Rebuild the heatmap. Returns True when every point had live weather."""
+    """Rebuild the heatmap. Returns True when every point had weather data."""
     global _refreshing
     _refreshing = True
     try:
@@ -112,7 +121,7 @@ def _refresh_cache() -> bool:
 
 
 def _do_refresh() -> bool:
-    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing
+    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing, _cache_weather
     # Slow work (weather + model) runs without the lock; only the swap is locked.
     if not MODEL_AVAILABLE:
         return False
@@ -120,26 +129,28 @@ def _do_refresh() -> bool:
         from wildfire_engine.inference.predictor import predictor
         points = predictor.predict_heatmap(resolution=0.5)
         missing = predictor.last_heatmap_missing_points
+        weather_time = f"{predictor.last_heatmap_weather_time:%Y-%m-%dT%H:%MZ}"
     except Exception as e:
         logger.warning(f"Model heatmap failed: {e}")
         return False
 
     points = _filter_land_only(points)
     if not points:
-        logger.warning("Heatmap: no point had live weather")
+        logger.warning("Heatmap: no point had weather data")
         return False
     with _lock:
-        fresh_enough = bool(_heatmap_cache) and time.time() - _cache_epoch < MAX_STALE_SECONDS
+        fresh_enough = bool(_heatmap_cache) and time.time() - _cache_epoch < _max_age(_cache_weather)
         if missing and fresh_enough and missing > _cache_missing:
             logger.warning(f"Heatmap refresh incomplete ({missing} points); keeping heatmap from {_cache_time}")
             return False
         _heatmap_cache = points
         _cache_time = datetime.now(timezone.utc).isoformat()
         _cache_epoch = time.time()
-        _cache_missing = missing
-        saved = {"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": missing}
+        _cache_missing, _cache_weather = missing, weather_time
+        saved = {"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": missing,
+                 "weather_time": weather_time}
     _save(saved)
-    logger.info(f"Heatmap updated: {len(points)} points, {missing} without live weather")
+    logger.info(f"Heatmap updated: {len(points)} points, {missing} without weather data")
 
     from backend.routers.tiles import invalidate_cache, generate_heatmap_image
     invalidate_cache()
@@ -148,17 +159,21 @@ def _do_refresh() -> bool:
     return not missing
 
 
-def current_points() -> tuple[list[dict], str, int]:
-    """(points, generated_at, missing). Empty when there is no recent real heatmap."""
+def current_map() -> tuple[list[dict], str, int, str | None]:
+    """(points, generated_at, missing, hour of the weather used). Empty when there is no recent real heatmap."""
     with _lock:
-        if not _heatmap_cache or time.time() - _cache_epoch >= MAX_STALE_SECONDS:
-            return [], "", 0
-        return _heatmap_cache, _cache_time, _cache_missing
+        if not _heatmap_cache or time.time() - _cache_epoch >= _max_age(_cache_weather):
+            return [], "", 0, None
+        return _heatmap_cache, _cache_time, _cache_missing, _cache_weather
+
+
+def current_points() -> tuple[list[dict], str, int]:
+    return current_map()[:3]
 
 
 def _load_snapshot() -> bool:
     """Take the published heatmap if it is newer than the one held. True when a heatmap is held."""
-    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing, _refreshing
+    global _heatmap_cache, _cache_time, _cache_epoch, _cache_missing, _cache_weather, _refreshing
     _refreshing = not _heatmap_cache
     try:
         res = requests.get(SNAPSHOT_URL, timeout=30)
@@ -169,10 +184,12 @@ def _load_snapshot() -> bool:
             with _lock:
                 _heatmap_cache, _cache_time = points, saved["generated_at"]
                 _cache_epoch, _cache_missing = saved["epoch"], saved["missing"]
+                _cache_weather = saved.get("weather_time")
             from backend.routers.tiles import invalidate_cache, generate_heatmap_image
             invalidate_cache()
             generate_heatmap_image(points)
-            _save({"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": _cache_missing})
+            _save({"points": points, "generated_at": _cache_time, "epoch": _cache_epoch, "missing": _cache_missing,
+                   "weather_time": _cache_weather})
             logger.info(f"Heatmap snapshot loaded: {len(points)} points from {_cache_time}")
     except Exception as e:
         logger.warning(f"Could not read the heatmap snapshot: {e}")
@@ -181,23 +198,37 @@ def _load_snapshot() -> bool:
     return bool(_heatmap_cache)
 
 
+def _seconds_until_new_weather() -> float:
+    """0 when a map must be built now; otherwise the time until the day changes (plus 10 minutes). Building the same
+    map again during the day would only use up the Open-Meteo allowance (about 1,100 places each time)."""
+    from wildfire_engine.weather.client import model_weather_time
+    hour = model_weather_time()
+    with _lock:
+        current = bool(_heatmap_cache) and not _cache_missing and _cache_weather == f"{hour:%Y-%m-%dT%H:%MZ}"
+    return hour.timestamp() + 36 * 3600 + 600 - time.time() if current else 0
+
+
 def _background_worker():
     while SNAPSHOT_URL:
         time.sleep(SNAPSHOT_POLL_SECONDS if _load_snapshot() else 60)
     # A heatmap saved by the last run that is still recent is shown as it is; the first refresh waits
     # until it is due, so a restart does not ask Open-Meteo for ~1,100 places again.
-    with _lock:
-        age = time.time() - _cache_epoch if _heatmap_cache and not _cache_missing else None
-    if age is not None and age < REFRESH_SECONDS:
-        logger.info(f"Heatmap from {_cache_time} reused; next refresh in {int(REFRESH_SECONDS - age)} s")
-        time.sleep(REFRESH_SECONDS - age)
+    failures = 0
     while True:
+        wait = _seconds_until_new_weather()
+        if wait:
+            logger.info(f"Heatmap from {_cache_time} is up to date; next one in {int(wait)} s")
+            time.sleep(wait)
         try:
             ok = _refresh_cache()
         except Exception as e:
             logger.warning(f"Heatmap refresh crashed: {e}")
             ok = False
-        time.sleep(REFRESH_SECONDS if ok else min(RETRY_SECONDS, REFRESH_SECONDS))
+        failures = 0 if ok else failures + 1
+        if not ok:  # every try asks for all places again, so wait longer after each failure (15 min ... 3 h)
+            time.sleep(min(RETRY_SECONDS * 2 ** (failures - 1), REFRESH_SECONDS))
+        elif not _seconds_until_new_weather():  # built around midnight UTC: the new day is already due
+            time.sleep(60)
 
 
 _bg_thread = threading.Thread(target=_background_worker, daemon=True)
@@ -210,16 +241,17 @@ def start_heatmap_worker():
 
 @router.get("/heatmap")
 def get_heatmap(resolution: float = Query(0.5, ge=0.1, le=2.0)):
-    points, generated_at, missing = current_points()
-    # "pending": the first heatmap is still being built. "unavailable": no live weather to build one.
+    points, generated_at, missing, weather_time = current_map()
+    # "pending": the first heatmap is still being built. "unavailable": no weather data to build one.
     source = "model" if points else ("pending" if _refreshing else "unavailable")
     return JSONResponse(
         content={
             "points": points,  # cache is already land-filtered
             "cached": bool(points),
             "generated_at": generated_at,
+            "weather_time": weather_time,  # 12:00 UTC the day before (what the model needs)
             "source": source,
-            "missing_points": missing,  # grid points left out for lack of live weather
+            "missing_points": missing,  # grid points left out for lack of weather data
             # Set only when a heatmap exists but is too old to be shown as today's risk.
             "expired_at": _cache_time if _heatmap_cache and not points else None,
         },

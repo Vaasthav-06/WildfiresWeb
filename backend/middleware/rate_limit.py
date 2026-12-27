@@ -30,7 +30,7 @@ def _prune(now: float) -> None:
     if now - _last_prune < 60 and len(_hits) < _MAX_KEYS:
         return
     _last_prune = now
-    for key in [k for k, q in _hits.items() if not q or now - q[-1] > 3600]:
+    for key in [k for k, q in _hits.items() if not q or now - q[-1] > 86400]:
         del _hits[key]
     while len(_hits) >= _MAX_KEYS:
         _hits.pop(next(iter(_hits)))
@@ -68,10 +68,16 @@ def seconds_blocked(bucket: str, key: str, max_hits: int, window_s: int) -> int:
         return max(1, int(window_s - (now - q[len(q) - max_hits])) + 1)
 
 
+def _wait_text(seconds: int) -> str:
+    if seconds < 120:
+        return f"{seconds} seconds"
+    return f"{round(seconds / 60)} minutes" if seconds < 7200 else f"{round(seconds / 3600)} hours"
+
+
 def too_many(retry_after: int, what: str = "requests") -> HTTPException:
     return HTTPException(
         status_code=429,
-        detail=f"Too many {what}. Please try again in {retry_after} seconds.",
+        detail=f"Too many {what}. Please try again in {_wait_text(retry_after)}.",
         headers={"Retry-After": str(retry_after)},
     )
 

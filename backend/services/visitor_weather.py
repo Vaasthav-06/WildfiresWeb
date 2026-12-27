@@ -1,4 +1,4 @@
-"""Live readings sent by the visitor's browser.
+"""Weather readings (of the hour the model needs) sent by the visitor's browser.
 
 Open-Meteo limits requests per IP address, and a shared host (Render free tier) often has its limit
 used up. The browser then fetches the readings itself and sends them with the request. Results made

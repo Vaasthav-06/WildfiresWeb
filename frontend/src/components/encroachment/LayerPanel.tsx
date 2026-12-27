@@ -30,6 +30,7 @@ const KINDS: { kind: Overlay["kind"]; label: string; hint: string }[] = [
 const INDEX_KEYS: IndexKey[] = ["ndvi", "evi", "nbr", "ndmi", "bsi"];
 
 function LegendBlock({ overlay, legend, before, after }: { overlay: Overlay; legend: Legend; before: number | null; after: number | null }) {
+  const { tx } = useLang();
   if (overlay.kind === "index") {
     const s = legend.index[overlay.index];
     return (
@@ -49,13 +50,13 @@ function LegendBlock({ overlay, legend, before, after }: { overlay: Overlay; leg
       </div>
     );
   }
-  const items = overlay.kind === "landcover" ? legend.land_cover.map((l) => ({ k: l.class, label: l.class, color: l.color }))
-    : overlay.kind === "change" ? legend.change.map((c) => ({ k: c.key, label: c.label, color: c.color })) : [];
+  const items = overlay.kind === "landcover" ? legend.land_cover.map((l) => ({ k: l.class, label: tx(l.class.replace("Settlement/construction", "Built-up")), color: l.color }))
+    : overlay.kind === "change" ? legend.change.map((c) => ({ k: c.key, label: tx(c.label), color: c.color })) : [];
   if (!items.length) return null;
   return (
     <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
       {items.map((i) => (
-        <span key={i.k} className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-600" title={i.label}><span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: i.color }} /><span className="truncate">{i.label.replace("Settlement/construction", "Built-up")}</span></span>
+        <span key={i.k} className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-600" title={i.label}><span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: i.color }} /><span className="truncate">{i.label}</span></span>
       ))}
     </div>
   );
@@ -77,20 +78,20 @@ export default function LayerPanel(p: Props) {
   };
 
   return (
-    <div className="pointer-events-auto w-[16.5rem] overflow-hidden rounded-2xl bg-white/97 shadow-xl shadow-slate-900/15 ring-1 ring-slate-200/80 backdrop-blur">
+    <div className="pointer-events-auto flex min-h-0 w-[16.5rem] flex-col overflow-hidden rounded-2xl bg-white/97 shadow-xl shadow-slate-900/15 ring-1 ring-slate-200/80 backdrop-blur">
       <button onClick={() => setOpen((v) => !(v ?? window.matchMedia("(min-width: 640px)").matches))} aria-expanded={open ?? undefined}
-        className="flex w-full items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50">
+        className="flex w-full shrink-0 items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50">
         <Layers className="h-4 w-4 text-slate-500" />
         <span className="text-[12px] font-bold uppercase tracking-wider text-slate-500">{tx("Map layers")}</span>
         <ChevronDown className={`ml-auto h-4 w-4 text-slate-400 transition-transform ${open === null ? "sm:rotate-180" : open ? "rotate-180" : ""}`} />
       </button>
-      <div className={`${body} max-h-[calc(100dvh-14rem)] space-y-3 overflow-y-auto p-3`}>
+      <div className={`${body} min-h-0 space-y-2.5 overflow-y-auto p-3`}>
         <fieldset className="space-y-0.5">
           <legend className="sr-only">Overlay</legend>
           {KINDS.map((k) => {
             const disabled = (k.kind === "change" || k.kind === "landcover") && !p.analysed;
             return (
-              <label key={k.kind} className={`flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 ${o.kind === k.kind ? "bg-slate-100" : "hover:bg-slate-50"} ${disabled ? "cursor-not-allowed opacity-40" : ""}`}>
+              <label key={k.kind} className={`flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 ${o.kind === k.kind ? "bg-slate-100" : "hover:bg-slate-50"} ${disabled ? "cursor-not-allowed opacity-40" : ""}`}>
                 <input type="radio" name="overlay" aria-label={k.label} className="mt-0.5 accent-emerald-600" checked={o.kind === k.kind} disabled={disabled} onChange={() => pick(k.kind)} />
                 <span>
                   <span className="block text-[12.5px] font-semibold text-slate-800">{tx(k.label)}</span>

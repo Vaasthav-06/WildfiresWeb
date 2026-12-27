@@ -4,12 +4,12 @@ This study asks a simple question: using the weather of the day before, the gree
 
 We built a dataset of **1,833,154 grid-cell-days** over **mainland India** from **2018 to 2025**. Half of the rows are cells where NASA's VIIRS satellite saw a fire (916,577 rows). The other half are cells from the **same date** that had no fire and were not next to one. We call this way of choosing non-fire cells **date-conditional negative sampling (DCNS)**.
 
-Six models were trained on 2018–2022 and tested once on 2024–2025, years they had never seen. The best model, a **Forward Stack** (a combination of five models), reaches a **ROC-AUC of 0.8403** (95% range 0.8206–0.8570). It is only slightly better than LightGBM (+0.0011).
+Six models were trained on 2018–2022 and tested on 2024–2025, years that were not used to train, adjust or choose them. The best model, a **Forward Stack** (a combination of five models), reaches a **ROC-AUC of 0.8403** (95% range 0.8206–0.8570). It is only slightly better than LightGBM (+0.0011).
 
 Three findings matter most:
 
 1. **Where you pick non-fire cells changes the score a lot.** An earlier version picked them from a rectangular box around India, and 64.4% of them fell outside India (cold, high mountains). That made the task look easier: the Forward Stack scored 0.9132 there, against 0.8403 on the corrected India area.
-2. **Picking non-fire cells from the same date (DCNS) keeps one alarm level working in every season.** With randomly picked non-fire cells, the model caught only 2.4% of July–September fires at the usual cut-off; with DCNS it caught 77.1%.
+2. **Picking non-fire cells from the same date (DCNS) keeps one alarm level working in every season.** With randomly picked non-fire cells, the model caught only 2.4% of July–September fires at the usual cut-off; with DCNS it caught 77.1%, but it also raised more false alarms in those months (28.3% of non-fire cells against 0.2%).
 3. **The model is weaker in regions it has never seen.** When a whole zone is hidden during training, the score drops in all six zones.
 
 **Keywords:** satellite fire detection, India, NASA FIRMS, VIIRS, machine learning, negative sampling, temporal validation, spatial validation
@@ -72,7 +72,7 @@ Month (as sine and cosine), temperature, humidity, wind speed, **air dryness (VP
 | Training | Feb 2018 – Dec 2022 | 1,087,416 |
 | Choosing the best model | Jan – Sep 2023 | 190,260 |
 | Adjusting scores and cut-offs | Oct – Dec 2023 | 54,416 |
-| Final test (used once) | Jan 2024 – Dec 2025 | 501,062 |
+| Final test | Jan 2024 – Dec 2025 | 501,062 |
 
 The models: Logistic Regression, Random Forest, XGBoost, LightGBM, CatBoost and the **Forward Stack**, which combines the first five. The Forward Stack was picked because it had the best score on the 2023 validation data (0.8346), before the test was run.
 
@@ -95,7 +95,7 @@ Ranges are 95% intervals from a bootstrap that resamples whole months of the 24 
 | CatBoost | 0.8213 | 0.8950 | 0.4468 |
 | Logistic Regression | 0.6783 | 0.9846 | 0.8198 |
 
-At its chosen cut-off (0.3821), the Forward Stack caught **221,075** fires, missed **29,456**, raised **98,011** false alarms and correctly left **152,520** non-fire cells quiet. Precision was 0.6928 and F1 0.7762.
+At its chosen cut-off (0.3821), the Forward Stack caught **221,075** fires, missed **29,456**, raised **98,011** false alarms and correctly left **152,520** non-fire cells quiet. Precision was 0.6928 and F1 0.7762. This precision holds only for the test sample, where half of the cells are fires. Weighted to the real share of fires, it falls to **0.1887**.
 
 With a stricter cut-off (0.7644), 84.8% of alarms were real fires, but only 47.5% of fires were caught.
 
@@ -116,6 +116,7 @@ The same XGBoost was trained twice, once with DCNS non-fire cells and once with 
 | ROC-AUC, all months | 0.8349 | 0.7993 |
 | False alarms, all months | 0.2921 | 0.3947 |
 | Fires caught, July–September | 0.7709 | 0.0236 |
+| False alarms, July–September | 0.2826 | 0.0015 |
 | ROC-AUC, July–September | 0.8167 | 0.8346 |
 
 The random-cell model hardly raises any alarm in the monsoon at the usual cut-off, so it misses almost all monsoon fires. But it still **ranks** monsoon cells slightly better. The fair conclusion: DCNS keeps **one cut-off usable all year**; it does not rank fires better inside the monsoon.
@@ -124,7 +125,7 @@ The random-cell model hardly raises any alarm in the monsoon at the usual cut-of
 
 Replacing an input group with its average shows how much the model leans on it (reference ROC-AUC 0.8328):
 
-| Input group | Drop when scrambled | Drop when removed and retrained |
+| Input group | Drop when replaced by its average | Drop when removed and retrained |
 |-------------|---------------------|---------------------------------|
 | Weather (temperature, humidity, wind, VPD) | −0.2718 | −0.0637 |
 | Elevation | −0.1384 | −0.0454 |
@@ -135,7 +136,7 @@ SHAP ranks **temperature**, **greenness** and **elevation** highest. These show 
 
 ## 5.5 Regions the model has not seen
 
-India was split into six ecological zones. Each zone was hidden during training and then tested.
+India was split into six large rectangles, named after the main landscape in each. They overlap and are not exact ecological zones. Each zone was hidden during training and then tested.
 
 | Zone | Zone seen | Zone hidden |
 |------|-----------|-------------|
@@ -150,7 +151,7 @@ The score drops in **every** zone, by 0.064 to 0.188. A good score over time doe
 
 ## 5.6 Results near the reserves
 
-At the reserves, false alarms are high. At Kukrail (only 2 grid cells), recall was 0.782 but about half of the alarms were false. Corbett and Similipal also had false-alarm rates above one half. These are small samples and should not be read as reserve-level accuracy.
+At three of the five reserves, more than half of the non-fire cells raised a false alarm: Corbett (0.626), Similipal (0.559) and Kukrail (0.521). It was lower at Laisong (0.399) and Jyotikuchi (0.265). At Kukrail (only 2 grid cells), recall was 0.782 but about half of the alarms were false. These are small samples and should not be read as reserve-level accuracy.
 
 ## 5.7 Why the earlier, higher score was misleading
 
@@ -160,7 +161,7 @@ The first version picked non-fire cells from a rectangular box. 64.4% of them we
 
 # VI. KUKRAIL CASE STUDY (EXPLORATORY)
 
-A separate check at Kukrail Reserve Forest (Lucknow) used Sentinel-2 and Dynamic World images from May to August of 2021–2026. Simple rules flagged **9.72 ha** of possible vegetation or surface change inside a 59.69 ha observed area, as 45 patches (7.64 ha) to inspect. Nothing has been checked on the ground, so this is **not** a measure of forest loss or encroachment.
+A separate check at Kukrail Reserve Forest (Lucknow) used Sentinel-2 and Dynamic World images from May to August of 2021–2026. Simple rules flagged **55.51 ha** of possible vegetation loss in a study area of 1,380.41 ha; 88 connected patches (52.68 ha) are listed for inspection. The study outline is not an official boundary, and nothing has been checked on the ground, so this is **not** a measure of forest loss or encroachment.
 
 ---
 
@@ -189,4 +190,4 @@ On a checked mainland-India area with 1,833,154 balanced cell-days, the Forward 
 # IX. HOW THIS WEBSITE RELATES TO THE PAPER
 
 - The **Model Metrics** page shows the paper's full result tables.
-- The **Fire Risk Map** currently uses the **earlier XGBoost model** from the box-shaped version (ROC-AUC 0.8190 on the corrected India test), fed with live weather from Open-Meteo. Its scores rank places by risk; they are not the chance of a fire.
+- The **Fire Risk Map** currently uses the **earlier XGBoost model** from the box-shaped version (ROC-AUC 0.8190 on the corrected India test), fed with the previous day's 5:30 PM (12:00 UTC) weather from Open-Meteo. Its scores rank places by risk; they are not the chance of a fire.

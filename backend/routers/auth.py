@@ -103,7 +103,10 @@ def get_users(_: dict = Depends(require_admin)):
 
 @router.put("/users/{user_id}", response_model=UserOut)
 def edit_user(user_id: int, body: UserUpdate, _: dict = Depends(require_admin)):
-    ok = update_user(user_id, **body.model_dump(exclude_none=True))
+    try:
+        ok = update_user(user_id, **body.model_dump(exclude_none=True))
+    except DatabaseUnavailable:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database unavailable")
     if not ok:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     try:

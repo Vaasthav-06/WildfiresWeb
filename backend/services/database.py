@@ -4,6 +4,7 @@ import threading
 import time
 
 import psycopg2
+import psycopg2.errors
 from psycopg2.extras import RealDictCursor
 
 from backend import settings
@@ -332,6 +333,10 @@ def _run(pool, sql: str, params, fetch: str):
             conn.commit()
             pool.putconn(conn)
             return out
+        except psycopg2.errors.QueryCanceled:  # our own time limit: the connection is fine, and asking again only costs more time
+            conn.rollback()
+            pool.putconn(conn)
+            raise
         except _RETRYABLE:
             pool.putconn(conn, close=True)
             pool.discard_idle()

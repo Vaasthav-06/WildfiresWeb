@@ -5,10 +5,11 @@ import { useAppStore } from "@/stores/appStore";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import { usePrediction } from "@/hooks/usePrediction";
 import { PANEL } from "@/lib/constants";
+import { fmtIST } from "@/lib/geofence";
 import { riskBand } from "@/lib/risk";
 import { useLang } from "@/components/auth/LanguageProvider";
 import { m as motion, AnimatePresence } from "framer-motion";
-import { X, Thermometer, Droplets, Wind, MapPin, Activity } from "lucide-react";
+import { X, Thermometer, Droplets, Wind, MapPin, MapPinOff, Activity } from "lucide-react";
 
 function findNearest(lat: number, lon: number, points: Array<{ lat: number; lon: number; risk: number }>) {
   let best = points[0];
@@ -35,8 +36,8 @@ export default function PredictionModal() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") useAppStore.setState({ predictionMode: false, selectedPoint: null }); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true); // first in line: Leaflet keeps the key once a popup was open
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   // Nearest heatmap cell, shown only as a small note (and only if one is close to the point).
@@ -82,6 +83,16 @@ export default function PredictionModal() {
               <div role="alert" className="rounded-lg bg-red-50 px-3 py-3 text-[12px] text-red-700">
                 {tx(predictionError.message)}
               </div>
+            ) : weather?.outside_area ? (
+              <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
+                <div className="rounded-full bg-slate-100 p-3">
+                  <MapPinOff className="h-6 w-6 text-slate-600" />
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-bold text-slate-800">{tx("Outside the mapped area")}</h3>
+                  <p className="mt-1 text-[12px] text-slate-500">{tx("The model covers mainland India only. Pick a point inside the outline.")}</p>
+                </div>
+              </div>
             ) : weather?.water_body ? (
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
                 <div className="rounded-full bg-blue-100 p-3">
@@ -98,7 +109,7 @@ export default function PredictionModal() {
               </div>
             ) : null}
 
-            {modelRisk !== null && !predictionError && !weather?.water_body && (
+            {modelRisk !== null && !predictionError && !weather?.water_body && !weather?.outside_area && (
               <div className="space-y-4">
                 <div className="flex items-center gap-2 text-[13px] text-slate-500">
                   <MapPin className="h-3.5 w-3.5" />
@@ -148,7 +159,7 @@ export default function PredictionModal() {
                 <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
                   <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                   <span className="text-[12px] text-blue-700">
-                    Model score for this spot (0.1° cell) from live Open-Meteo weather. Not the exact chance of a fire.
+                    Model score for this spot (0.1° cell) from Open-Meteo weather{weather?.weather_time && <> of {fmtIST(weather.weather_time)}</>}. Not the exact chance of a fire.
                     {nearest && <> The 0.5° map cell here shows {nearest.risk.toFixed(1)}%.</>}
                   </span>
                 </div>

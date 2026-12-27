@@ -28,6 +28,8 @@ interface AppState {
   /** Reserve chosen on the dashboard; null = all of India. */
   activeReserve: Reserve | null;
   setActiveReserve: (r: Reserve | null) => void;
+  /** Goes up with every choice, so choosing the same reserve again moves the map back to it. */
+  reserveChoice: number;
 
   flyTo: { lat: number; lon: number; zoom: number } | null;
   setFlyTo: (p: { lat: number; lon: number; zoom: number } | null) => void;
@@ -57,7 +59,8 @@ export const useAppStore = create<AppState>((set) => ({
   setAlertsVisible: (v) => set({ alertsVisible: v }),
 
   activeReserve: null,
-  setActiveReserve: (r) => set({ activeReserve: r }),
+  setActiveReserve: (r) => set((s) => ({ activeReserve: r, reserveChoice: s.reserveChoice + 1 })),
+  reserveChoice: 0,
 
   flyTo: null,
   setFlyTo: (p) => set({ flyTo: p }),

@@ -27,10 +27,10 @@ test("weather down everywhere: the reason is given and a retry works", async ({ 
   await mock({ weather: "down" });
   await page.route("https://api.open-meteo.com/**", (r) => r.abort()); // the browser's own fallback fails too
   await page.goto("/forest-ops");
-  await expect(page.getByText("Live weather is unavailable, so no analysis can be made right now.")).toBeVisible();
+  await expect(page.getByText("Weather data is unavailable, so no analysis can be made right now.")).toBeVisible();
   await mock({ weather: "ok" });
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("Weather now")).toBeVisible();
+  await expect(page.getByText("Weather used")).toBeVisible();
 });
 
 test("Copernicus down or cloudy: two different messages", async ({ page }) => {

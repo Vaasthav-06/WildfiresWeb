@@ -24,7 +24,9 @@ from backend.services.vegetation_trend import SERIES_FIRST_YEAR, TREND_THRESHOLD
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/deforestation", tags=["deforestation"])
 
-INDIA_BOUNDS = {"lat_min": 6.0, "lat_max": 37.6, "lon_min": 68.0, "lon_max": 97.5}
+# West, south, east, north of India's island groups, which the mainland outline does not hold.
+ISLANDS = ((92.1, 6.5, 94.4, 13.8), (71.6, 8.1, 74.1, 12.5))  # Andaman and Nicobar, Lakshadweep
+MIN_SHARE_IN_INDIA = 0.5
 MIN_AREA_KM2 = 1
 MAX_AREA_KM2 = 10_000
 VEGETATED_THRESHOLD = 0.4
@@ -33,6 +35,7 @@ _ZONES_TTL_S = 600  # stored values change only when the seeding script runs
 _zones_cache: tuple[float, dict] | None = None
 _zones_lock = threading.Lock()
 _sat_limit = rate_limit("satellite", settings.RATE_SATELLITE_PER_HOUR, 3600, "satellite measurements")
+_area_day = rate_limit("area-day", settings.RATE_AREA_PER_DAY, 86400, "area measurements today")
 
 
 def _last_complete_year() -> int:
@@ -136,18 +139,24 @@ class AreaRequest(BaseModel):
     east: float = Field(ge=-180, le=180)
 
 
+def _share_in_india(s: float, w: float, n: float, e: float) -> float:
+    from shapely.geometry import box
+    from backend.services.geofence_live import _india
+    drawn = box(w, s, e, n)
+    if any(box(*i).contains(drawn) for i in ISLANDS):
+        return 1.0
+    return _india().intersection(drawn).area / drawn.area
+
+
 def _area_km2(s: float, w: float, n: float, e: float) -> float:
     return (n - s) * 111.32 * (e - w) * 111.32 * math.cos(math.radians((n + s) / 2))
 
 
-@router.post("/analyze-area", dependencies=[Depends(_sat_limit)])
+@router.post("/analyze-area", dependencies=[Depends(_sat_limit), Depends(_area_day)])
 def analyze_area(body: AreaRequest):
     """Measure a drawn rectangle live from Sentinel-2, one value per year (same method as the zones)."""
     s, n = sorted((body.south, body.north))
     w, e = sorted((body.west, body.east))
-    b = INDIA_BOUNDS
-    if s < b["lat_min"] or n > b["lat_max"] or w < b["lon_min"] or e > b["lon_max"]:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Draw the rectangle inside India.")
     area = _area_km2(s, w, n, e)
     if area < MIN_AREA_KM2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -155,6 +164,8 @@ def analyze_area(body: AreaRequest):
     if area > MAX_AREA_KM2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             f"The rectangle is too large ({area:,.0f} km²). Zoom in and draw at most {MAX_AREA_KM2:,} km².")
+    if _share_in_india(s, w, n, e) < MIN_SHARE_IN_INDIA:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Draw the rectangle inside India.")
 
     provider = get_provider()
     if not (provider.client_id and provider.client_secret):

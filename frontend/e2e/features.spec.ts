@@ -28,7 +28,7 @@ test("fire risk map: check a point, layers, base map, reserve, highest-risk cell
   await page.getByRole("button", { name: /°N, .*°E/ }).first().click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
-  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Fire report (PDF)" }).click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Fire report (PDF)" }).click()]);
   expect(file.suggestedFilename()).toMatch(/\.pdf$/);
   expect(problems).toEqual([]);
 });
@@ -139,7 +139,7 @@ test("NDVI trend: open a reserve, draw an area, PDF", async ({ page }) => {
   await page.goto("/deforestation");
   await page.getByRole("button", { name: /Jim Corbett/ }).click();
   await expect(page.getByText("NDVI each year")).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /PDF for this area/ }).click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /PDF for this area/ }).click()]);
   expect(file.suggestedFilename()).toMatch(/\.pdf$/);
   await page.getByRole("button", { name: "Close details" }).click();
   await page.waitForTimeout(900);

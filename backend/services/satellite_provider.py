@@ -39,14 +39,41 @@ def _http_error(status_code: int) -> SatelliteServiceError:
 
 
 class _DailyBudget:
-    """Counts Sentinel Hub calls per UTC day (disk-cache hits are free). In memory: a restart resets it."""
+    """Counts Sentinel Hub calls per UTC day, and the estimated processing units per day and month (Copernicus gives
+    10,000 units a month for free). Disk-cache hits are free. With `path` the units survive a restart."""
 
-    def __init__(self):
+    def __init__(self, path: Path | None = None):
         self._day = None
         self._used = 0
+        self._path = path
+        self._units: dict[str, float] = {}  # day "2026-12-27" -> units
+        self._read = False
         self._lock = threading.Lock()
 
-    def take(self, n: int = 1) -> None:
+    def _take_units(self, today: date, units: float) -> None:
+        from backend import settings
+        if self._path and not self._read:
+            self._read = True
+            try:
+                self._units = {str(k): float(v) for k, v in json.loads(self._path.read_text("utf-8")).items()}
+            except (OSError, ValueError, AttributeError):
+                pass
+        key = today.isoformat()
+        self._units = {k: v for k, v in self._units.items() if k[:7] == key[:7]}
+        day, month = self._units.get(key, 0.0) + units, sum(self._units.values()) + units
+        if 0 < settings.SAT_DAILY_UNITS < day or 0 < settings.SAT_MONTHLY_UNITS < month:
+            raise SatelliteBudgetExceeded(
+                "The free satellite allowance of this server is used up for now. Saved results are still available. "
+                "Try a smaller area or a shorter period, or come back tomorrow.")
+        self._units[key] = day
+        if self._path:
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                self._path.write_text(json.dumps(self._units), "utf-8")
+            except OSError as e:
+                logger.warning(f"Could not save the satellite allowance: {e}")
+
+    def take(self, n: int = 1, units: float = 0) -> None:
         from backend import settings
         today = datetime.now(timezone.utc).date()
         with self._lock:
@@ -56,6 +83,8 @@ class _DailyBudget:
                 raise SatelliteBudgetExceeded(
                     "The daily limit of new satellite measurements on this server has been reached. "
                     "Saved results are still available; new measurements are possible again tomorrow (UTC).")
+            if units:
+                self._take_units(today, units)
             self._used += n
 
     def status(self) -> dict:
@@ -65,7 +94,12 @@ class _DailyBudget:
         return {"used_today": used, "daily_budget": settings.SAT_DAILY_BUDGET}
 
 
-budget = _DailyBudget()
+budget = _DailyBudget(Path(__file__).resolve().parents[2] / "data" / "cache" / "satellite_units.json")
+
+
+def _units(width: float, height: float, start: date, end: date) -> float:
+    """Estimated processing units: one per 512 x 512 pixels and image; Sentinel-2 passes about every 5 days."""
+    return max(1.0, width * height / 262_144) * max(1.0, ((end - start).days + 1) / 5)
 
 
 def _scan_slots() -> threading.BoundedSemaphore:
@@ -394,7 +428,6 @@ class SentinelHubProvider(SatelliteProvider):
         token = self._get_token()
         if not token:
             raise SatelliteServiceError(SERVICE_DOWN)
-        budget.take()
 
         try:
             import requests
@@ -407,6 +440,7 @@ class SentinelHubProvider(SatelliteProvider):
             lons, lats = zip(*_iter_coords(geometry["coordinates"]))
             span = max(max(lons) - min(lons), max(lats) - min(lats))
             res = max(0.001, span / 1000)
+            budget.take(units=_units((max(lons) - min(lons)) / res, (max(lats) - min(lats)) / res, start, end))
             body = {
                 "input": {
                     "bounds": {"geometry": geometry},
@@ -466,7 +500,7 @@ class SentinelHubProvider(SatelliteProvider):
                 raise SatelliteServiceError(SERVICE_DOWN)
             logger.warning(f"Sentinel Hub returned no NDVI for {start}..{end} (no clear images)")
             return None
-        except SatelliteServiceError:
+        except (SatelliteServiceError, SatelliteBudgetExceeded):
             raise
         except Exception as e:
             logger.warning(f"Sentinel Hub API error: {type(e).__name__}: {e}")
@@ -530,7 +564,6 @@ class SentinelHubProvider(SatelliteProvider):
         token = self._get_token()
         if not token:
             raise SatelliteServiceError(SERVICE_DOWN)
-        budget.take()
         try:
             import requests
             end_excl = end + timedelta(days=1)
@@ -550,15 +583,17 @@ class SentinelHubProvider(SatelliteProvider):
                 "output": {"width": width, "height": height, "responses": [{"identifier": "default", "format": {"type": "image/png"}}]},
                 "evalscript": _NDVI_IMAGE_EVALSCRIPT,
             }
-            r = requests.post(self.PROCESS_URL, headers={"Authorization": f"Bearer {token}", "Accept": "image/png"},
-                              json=body, timeout=150)
+            with scan_slot():  # shared with the scans, so pictures cannot flood the service either
+                budget.take(units=_units(width, height, start, end))  # only once it is really this picture's turn
+                r = requests.post(self.PROCESS_URL, headers={"Authorization": f"Bearer {token}", "Accept": "image/png"},
+                                  json=body, timeout=150)
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/png"):
                 if _is_settled(end):
                     _cache_write(name, r.content)
                 return r.content
             logger.warning(f"Sentinel Hub image failed: {r.status_code} {r.text[:200]}")
             raise _http_error(r.status_code)
-        except SatelliteServiceError:
+        except (SatelliteServiceError, SatelliteBusy, SatelliteBudgetExceeded):
             raise
         except Exception as e:
             logger.warning(f"Sentinel Hub image error: {type(e).__name__}: {e}")
@@ -589,7 +624,7 @@ class SentinelHubProvider(SatelliteProvider):
         change = a["median_ndvi"] - b["median_ndvi"]
         cover_loss = b["vegetated_pct"] - a["vegetated_pct"]
         severity = next((sev for sev, t in CHANGE_THRESHOLDS.items() if abs(change) >= t), "none")
-        same_season = (before[0].month, before[1].month) == (after[0].month, after[1].month)
+        same_season = _same_season(before, after)
 
         lons, lats = zip(*_iter_coords(geometry["coordinates"]))
         cos_lat = math.cos(math.radians((min(lats) + max(lats)) / 2))
@@ -642,6 +677,15 @@ class SentinelHubProvider(SatelliteProvider):
     def analyze_zone(self, zone_id: int, before_year: int = 2019, after_year: int = 2025) -> SatelliteScanResult | None:
         """Compare the default season of two years."""
         return self.analyze_periods(zone_id, season_dates(before_year), season_dates(after_year), data_source=DATA_SOURCE)
+
+
+def _same_season(a: tuple[date, date], b: tuple[date, date]) -> bool:
+    """True when both periods cover about the same days of the year: each end within 15 days, and about as long."""
+    def apart(x: date, y: date) -> int:
+        d = abs(x.timetuple().tm_yday - y.timetuple().tm_yday)
+        return min(d, 365 - d)
+    return (apart(a[0], b[0]) <= 15 and apart(a[1], b[1]) <= 15
+            and abs((a[1] - a[0]).days - (b[1] - b[0]).days) <= 31)
 
 
 def _label(start: date, end: date) -> str:

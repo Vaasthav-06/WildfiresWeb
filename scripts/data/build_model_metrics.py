@@ -104,7 +104,8 @@ def main() -> None:
                     "train_rows": mac["rowsTrain"], "val_rows": mac["rowsVal"], "cal_rows": mac["rowsCal"], "test_rows": mac["rowsTest"]},
         "ci_note": f"95% intervals from a bootstrap over the 24 test months ({mac['bootB']} repeats).",
         "principal_model": "Forward Stack",
-        "thresholds": {"balanced": num(mac["thrBal"]), "high_precision": num(mac["thrHP"]),
+        # precision at the balanced cut-off when fires are as rare as in the whole area, not half of the rows
+        "thresholds": {"balanced": num(mac["thrBal"]), "balanced_weighted_precision": num(mac["fsWPrec"]), "high_precision": num(mac["thrHP"]),
                        "high_precision_precision": num(mac["fsHPPrec"]), "high_precision_recall": num(mac["fsHPRec"])},
         "calibration": {"ece_raw": num(mac["eceRaw"]), "ece_cal": num(mac["eceCal"])},
         "ablation_reference_auc": num(mac["ablRefAUC"]),

@@ -8,7 +8,7 @@ import Navbar from "@/components/layout/Navbar";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Wildfires India",
+  title: "Fire Risk Map · Wildfires India",
   description: "Model-estimated wildfire risk and NASA FIRMS satellite fire detections for India",
 };
 

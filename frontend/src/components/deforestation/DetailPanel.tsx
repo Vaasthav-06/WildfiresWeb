@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle, ExternalLink, FileDown, Info, Loader2, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Info, Loader2, RotateCcw, X } from "lucide-react";
+import PdfButton from "@/components/ui/pdf-button";
 import NdviChart from "./NdviChart";
 import { useLang } from "@/components/auth/LanguageProvider";
 import {
@@ -185,10 +186,10 @@ export default function DetailPanel(props: Props) {
             <ExternalLink className="h-3.5 w-3.5" /> {tx("Check in Copernicus Browser")}
           </a>
           {d.reportUrl && (
-            <a href={d.reportUrl} download
-               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-700 hover:bg-emerald-100">
-              <FileDown className="h-3.5 w-3.5" /> {tx("PDF for this area")}
-            </a>
+            <PdfButton url={d.reportUrl} filename={`vegetation_trend_${d.title.replace(/\W+/g, "_")}.pdf`}
+               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-70">
+              {tx("PDF for this area")}
+            </PdfButton>
           )}
         </div>
 

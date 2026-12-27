@@ -52,6 +52,10 @@ LOGIN_MAX_FAILURES = _int("LOGIN_MAX_FAILURES", 5)          # per e-mail address
 LOGIN_LOCK_SECONDS = _int("LOGIN_LOCK_SECONDS", 900)
 RATE_SATELLITE_PER_HOUR = _int("RATE_SATELLITE_PER_HOUR", 20)  # new scans / area measurements
 RATE_SAT_IMAGE_PER_HOUR = _int("RATE_SAT_IMAGE_PER_HOUR", 120)
+# Per visitor and day, so that one visitor cannot use up SAT_DAILY_BUDGET, which everyone shares.
+RATE_AREA_PER_DAY = _int("RATE_AREA_PER_DAY", 10)        # drawn areas; each one needs a measurement for every year
+RATE_SCAN_PER_DAY = _int("RATE_SCAN_PER_DAY", 20)        # NDVI Change comparisons
+RATE_SAT_IMAGE_PER_DAY = _int("RATE_SAT_IMAGE_PER_DAY", 60)
 RATE_CHAT_PER_MIN = _int("RATE_CHAT_PER_MIN", 20)
 RATE_REPORTS_PER_MIN = _int("RATE_REPORTS_PER_MIN", 10)
 RATE_PREDICT_PER_MIN = _int("RATE_PREDICT_PER_MIN", 120)
@@ -59,6 +63,9 @@ RATE_PREDICT_PER_MIN = _int("RATE_PREDICT_PER_MIN", 120)
 # Copernicus Sentinel Hub calls the whole server may make per day (results served from the disk cache do
 # not count). The free tier is about 10,000 requests a month; 300 a day stays under it.
 SAT_DAILY_BUDGET = _int("SAT_DAILY_BUDGET", 300)
+# Copernicus counts processing units (free: 10,000 a month), estimated in satellite_provider._units. 0 = no limit.
+SAT_DAILY_UNITS = _int("SAT_DAILY_UNITS", 600)
+SAT_MONTHLY_UNITS = _int("SAT_MONTHLY_UNITS", 9000)
 SAT_MAX_CONCURRENT_SCANS = _int("SAT_MAX_CONCURRENT_SCANS", 2)
 
 # Database pool.

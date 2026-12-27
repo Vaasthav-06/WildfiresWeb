@@ -46,7 +46,7 @@ Without the chatbot (`RAG_ENABLED=0`) the backend needs about 340 MB less.
 | In | 80/tcp | Let's Encrypt checks and redirect to HTTPS |
 | In | 22/tcp | administration, only from the institute network |
 | Out | `firms.modaps.eosdis.nasa.gov` | live fires (4 requests every 15 min) |
-| Out | `api.open-meteo.com` | live weather for "Check a point" and reserve analysis |
+| Out | `api.open-meteo.com` | weather for "Check a point" and reserve analysis |
 | Out | `identity.dataspace.copernicus.eu`, `sh.dataspace.copernicus.eu` | Sentinel-2 measurements |
 | Out | `raw.githubusercontent.com` | heatmap file (every 10 min) |
 | Out | Neon host (`*.neon.tech`, port 5432) | database, **until the move** |

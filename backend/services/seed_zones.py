@@ -5,8 +5,6 @@ Creates: reserve → buffer_zone → beat_boundary → compartment for each regi
 
 import sys, os, json, logging
 sys.path.insert(0, r'C:\Users\Lenovo\Desktop\wildfire_engine')
-os.environ.setdefault("DATABASE_URL",
-    "postgresql://neondb_owner:npg_64eAJCEwPDcO@ep-cool-sound-az67xr3o-pooler.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require")
 
 from backend.services.database import get_pool, execute, query, execute_returning
 

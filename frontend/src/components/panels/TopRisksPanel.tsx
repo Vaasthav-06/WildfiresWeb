@@ -8,7 +8,7 @@ import { useHeatmapSummary } from "@/hooks/useHeatmap";
 import { useLang } from "@/components/auth/LanguageProvider";
 
 /** The five map cells with the highest model score; clicking one zooms there and checks that point. */
-export default function TopRisksPanel() {
+export function TopRisksBody({ onPick }: { onPick?: () => void }) {
   const { lang, t } = useLang();
   const { top } = useHeatmapSummary();
   if (!top.length) return null;
@@ -18,10 +18,11 @@ export default function TopRisksPanel() {
     s.setPredictionMode(true);
     s.setFlyTo({ lat, lon, zoom: 9 });
     s.setSelectedPoint({ lat, lon });
+    onPick?.();
   };
 
   return (
-    <div className={`${PANEL} pointer-events-auto min-h-[110px] overflow-y-auto p-3`}>
+    <div>
         <div className="mb-1.5 flex items-center gap-2 px-1">
           <Flame className="h-3.5 w-3.5 text-orange-500" />
           <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">{t("dashboard", "highest")}</p>
@@ -43,4 +44,10 @@ export default function TopRisksPanel() {
         })}
     </div>
   );
+}
+
+export default function TopRisksPanel() {
+  const { top } = useHeatmapSummary();
+  if (!top.length) return null;
+  return <div className={`${PANEL} pointer-events-auto min-h-[110px] overflow-y-auto p-3`}><TopRisksBody /></div>;
 }

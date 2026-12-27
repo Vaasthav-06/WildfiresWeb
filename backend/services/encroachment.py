@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGERY_DIR = ROOT / "data" / "imagery"
 BOUNDARY_DIR = ROOT / "frontend" / "public" / "gis" / "boundaries"
 CACHE_DIR = ROOT / "data" / "cache" / "encroachment"
-ALGO_VERSION = "7"  # bump when the method changes; old cache entries are then ignored
+ALGO_VERSION = "8"  # bump when the method changes; old cache entries are then ignored  # bump when the method changes; old cache entries are then ignored
 
 INDICES = ("ndvi", "evi", "nbr", "ndmi", "bsi")
 RING_M = 1000          # width of the ring around the boundary that is also analysed
@@ -53,7 +53,8 @@ LC_COLORS = {
 }
 FOREST, AGRI, BUILT, BARE, WATER, OTHER_VEG = range(6)
 
-# Change classes: (key, label, colour, counts as forest loss)
+# Change classes: (key, label, colour, is a loss). A loss counts as FOREST loss only where the land was forest
+# before; new buildings or burns on farmland and other land are reported apart (other_loss_*).
 CHANGE_CLASSES = [
     ("none", "No significant change", "#94A3B8", False),
     ("degradation", "Forest degradation", "#F97316", True),
@@ -65,6 +66,7 @@ CHANGE_CLASSES = [
     ("water", "Water-level change", "#0284C7", False),
 ]
 WATER_CHANGE = 7
+DIP_NDVI = 0.05  # a one-year fall of the whole area that is this large and then recovers gets a warning
 # A pixel counts as water in a year when its NDVI is below this (open water is negative).
 WATER_NDVI = 0.0
 NODATA = 255
@@ -193,6 +195,8 @@ def method() -> dict:
             "Burn scar: vegetated before (NDVI at least 0.3), NBR down by at least 0.20.",
             "Forest degradation: still forest, NDVI down by at least 0.10.",
             "Vegetation regrowth: not forest before, forest after, NDVI up by at least 0.15.",
+            "Totals: 'forest loss' counts only land that was forest in the earlier year. New built-up areas and burn "
+            "scars on farmland or other land are given separately.",
         ],
         "signal_agreement": ("How many of 5 indices show a loss: NDVI -0.10, EVI -0.08, NBR -0.10, NDMI -0.08, "
                              "BSI +0.05. A patch with 4-5 agreeing signals is 'high', 3 'medium', 0-2 'low'."),
@@ -388,6 +392,7 @@ def _patches(change, agree, inside, px_ha, lcb, lca, before, after, transform) -
                     "confidence": _confidence(agreement) if is_loss else None,
                     "ndvi_before": round(s_ndvi_b[i] / c, 3), "ndvi_after": round(s_ndvi_a[i] / c, 3),
                     "d_ndvi": round(s_dndvi[i] / c, 3), "d_nbr": round(s_dnbr[i] / c, 3), "d_bsi": round(s_dbsi[i] / c, 3),
+                    "was_forest": int(lc_b[:, i].argmax()) == FOREST,
                     "lc_before": CLASS_NAMES[int(lc_b[:, i].argmax())],
                     "lc_after": CLASS_NAMES[int(lc_a[:, i].argmax())],
                 },
@@ -480,6 +485,26 @@ def analyse(region: str, before: int, after: int) -> dict:
     return json.loads(analyse_json(region, before, after))
 
 
+def _median(values) -> float | None:
+    return float(np.median(values)) if values.size else None
+
+
+def _one_year_dip(medians: dict[int, float | None], pair: tuple[int, int]) -> str | None:
+    """A warning when a compared year was clearly less green than the image years just before AND just after it.
+    Forest that was really cleared does not come back within a year or two."""
+    years = sorted(y for y, v in medians.items() if v is not None)
+    for y in pair:
+        i = years.index(y) if y in years else 0
+        if not 0 < i < len(years) - 1:
+            continue
+        prev, nxt = years[i - 1], years[i + 1]
+        if min(medians[prev], medians[nxt]) - medians[y] >= DIP_NDVI:
+            return (f"In {y} the whole area was less green (middle NDVI {medians[y]:.2f}) than in {prev} ({medians[prev]:.2f}) "
+                    f"and {nxt} ({medians[nxt]:.2f}). Large changes that involve {y} are probably a one-year dip, for example a "
+                    f"dry year or hazy images, and not lost forest. Compare other years as well.")
+    return None
+
+
 def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
     from rasterio.features import geometry_mask
 
@@ -507,12 +532,14 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
 
     # Water seen in any year we have images for (reservoirs can be dry in both compared years).
     water_ref = _osm_water(region, shape_, transform)
+    medians = {y: _median(b[0][inside & np.isfinite(b[0])]) for y, b in ((before_year, before), (after_year, after))}
     for y in sorted(_rasters()[region]):
         if y in (before_year, after_year):
             continue
         other, _, _ = _read_window(_raster(region, y), ring_geom.bounds, ref=(transform, crs, shape_))
         with np.errstate(invalid="ignore"):
             water_ref |= other[0] < WATER_NDVI
+        medians[y] = _median(other[0][inside & np.isfinite(other[0])])
         del other
     change, agree = _change_map(lcb, lca, before, after, valid, water_ref)
     features = _patches(change, agree, inside, px_ha, lcb, lca, before, after, transform)
@@ -523,6 +550,9 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
     v_in, v_ring = valid & inside, valid & ~inside
     inside_ha = ha(inside)
 
+    was_forest = lcb == FOREST
+    is_loss_px = np.isin(change, [i for i, c in enumerate(CHANGE_CLASSES) if c[3]])
+    loss_px, other_px = is_loss_px & was_forest, is_loss_px & ~was_forest
     classes = []
     for i, (k, label, color, is_loss) in enumerate(CHANGE_CLASSES):
         if i == 0:
@@ -532,6 +562,7 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
             "key": k, "label": label, "color": color, "is_loss": is_loss,
             "pixel_area_inside_ha": round(ha(v_in & (change == i)), 1),
             "pixel_area_ring_ha": round(ha(v_ring & (change == i)), 1),
+            "forest_inside_ha": round(ha(v_in & (change == i) & was_forest), 1),
             "patches_inside": sum(f["properties"]["zone"] == "inside" for f in pf),
             "patches_ring": sum(f["properties"]["zone"] == "ring" for f in pf),
             "patch_area_inside_ha": round(sum(f["properties"]["area_ha"] for f in pf if f["properties"]["zone"] == "inside"), 1),
@@ -558,7 +589,7 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
     np.savez_compressed(CACHE_DIR / f"{key}.npz", lc_before=lcb, lc_after=lca, change=change,
                         transform=np.array(transform)[:6], height=shape_[0], width=shape_[1])
 
-    loss_in = [c for c in classes if c["is_loss"]]
+    loss_patches = [f["properties"] for f in features if f["properties"]["is_loss"] and f["properties"]["was_forest"]]
     oob = getattr(clf, "oob_score_", None)
     n_train = None
     try:
@@ -573,6 +604,7 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
     return {
         "region": region,
         "version": key,  # changes with the data or method; used to version the class-map tiles
+        "warning": _one_year_dip(medians, (before_year, after_year)),
         "before": _year_info(region, before_year),
         "after": _year_info(region, after_year),
         "computed_at": datetime.now().isoformat(timespec="seconds"),
@@ -581,12 +613,16 @@ def _compute(region: str, before_year: int, after_year: int, key: str) -> dict:
             "reserve_area_ha": round(reserve_ha, 1),
             "imagery_coverage_pct": round(min(100.0, inside_ha / reserve_ha * 100), 1) if reserve_ha else None,
             "clear_pixels_pct": round(ha(v_in) / inside_ha * 100, 1) if inside_ha else None,
-            "loss_inside_ha": round(sum(c["pixel_area_inside_ha"] for c in loss_in), 1),
-            "loss_inside_pct": round(sum(c["pixel_area_inside_ha"] for c in loss_in) / ha(v_in) * 100, 2) if ha(v_in) else None,
-            "loss_ring_ha": round(sum(c["pixel_area_ring_ha"] for c in loss_in), 1),
-            "loss_patches_inside": sum(c["patches_inside"] for c in loss_in),
-            "loss_patches_ring": sum(c["patches_ring"] for c in loss_in),
-            "high_confidence_patches": sum(1 for f in features if f["properties"]["confidence"] == "high"),
+            # Forest loss: only pixels that were forest in the before year.
+            "loss_inside_ha": round(ha(v_in & loss_px), 1),
+            "loss_inside_pct": round(ha(v_in & loss_px) / ha(v_in) * 100, 2) if ha(v_in) else None,
+            "loss_ring_ha": round(ha(v_ring & loss_px), 1),
+            "loss_patches_inside": sum(p["zone"] == "inside" for p in loss_patches),
+            "loss_patches_ring": sum(p["zone"] == "ring" for p in loss_patches),
+            "high_confidence_patches": sum(p["confidence"] == "high" for p in loss_patches),
+            # New buildings or burns on land that was not forest.
+            "other_loss_inside_ha": round(ha(v_in & other_px), 1),
+            "other_loss_ring_ha": round(ha(v_ring & other_px), 1),
             "forest_before_ha": land_cover[FOREST]["before_ha"],
             "forest_after_ha": land_cover[FOREST]["after_ha"],
         },

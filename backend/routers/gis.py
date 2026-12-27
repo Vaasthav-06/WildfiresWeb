@@ -72,11 +72,12 @@ POI_EMOJI: dict[str, str] = {
 
 @router.get("/pois")
 def get_pois():
+    # Only zones traced to a real source: older rows of the table are invented rectangles.
     rows = query(
         """SELECT p.id, p.name, p.type, p.lat, p.lon, p.zone_id, z.name as zone_name,
                   p.metadata
            FROM points_of_interest p
-           JOIN zones z ON p.zone_id = z.id
+           JOIN zones z ON p.zone_id = z.id AND z.metadata->>'real_source' IS NOT NULL
            ORDER BY p.type, p.name"""
     )
     return [
@@ -95,7 +96,7 @@ def get_gis_zone_detail(zone_id: int):
     rows = query(
         """SELECT z.id, z.name, z.type, z.state, z.district, z.area_ha,
                   z.metadata, ST_AsGeoJSON(z.geom) as geojson
-           FROM zones z WHERE z.id = %s""",
+           FROM zones z WHERE z.id = %s AND z.metadata->>'real_source' IS NOT NULL""",
         (zone_id,),
     )
     if not rows:
@@ -109,7 +110,7 @@ def get_gis_zone_detail(zone_id: int):
     children = query(
         """SELECT c.id, c.name, c.type
            FROM zone_hierarchy h JOIN zones c ON h.child_zone_id = c.id
-           WHERE h.parent_zone_id = %s""",
+           WHERE h.parent_zone_id = %s AND c.metadata->>'real_source' IS NOT NULL""",
         (zone_id,),
     )
 

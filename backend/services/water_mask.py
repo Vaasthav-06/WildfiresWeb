@@ -16,6 +16,14 @@ def _get_water_geometries():
         logger.warning(f"GIS directory not found: {gis_dir}")
         return water_polygons
 
+    # Lakes and reservoirs around the reserves (scripts/data/fetch_water.py); the map layers hold mostly rivers.
+    areas = Path(__file__).resolve().parents[2] / "data" / "water_areas.geojson"
+    try:
+        for feat in json.loads(areas.read_text(encoding="utf-8"))["features"]:
+            water_polygons.append(shape(feat["geometry"]))
+    except (OSError, ValueError, KeyError) as e:
+        logger.error(f"Could not read {areas.name}: {e}")
+
     # Find all *_layers.geojson files
     for filepath in gis_dir.glob("*_layers.geojson"):
         try:
@@ -33,10 +41,9 @@ def _get_water_geometries():
                         
                         try:
                             s = shape(geom)
-                            # If it's a LineString (like a river), buffer it by ~500m (0.005 deg)
-                            # If it's a Polygon, buffering by 0.005 is fine too to catch near-water edges
-                            buffered_geom = s.buffer(0.005)
-                            water_polygons.append(buffered_geom)
+                            # A river is a line: count about 50 m on both sides (0.0005 deg) as water.
+                            # Lakes keep their real shape, so land beside them is still scored.
+                            water_polygons.append(s if s.area > 0 else s.buffer(0.0005))
                         except Exception as e:
                             logger.error(f"Error parsing geometry in {filepath.name}: {e}")
         except Exception as e:

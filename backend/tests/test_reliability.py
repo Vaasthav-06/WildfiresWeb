@@ -68,6 +68,8 @@ class FireCountTests(_Firms):
         body = client.get("/api/v1/geofence/fires?days=1").json()
         self.assertEqual(body["india_total"], 1)
         self.assertEqual(body["sources"][0]["detections_india"], 1)
+        self.assertFalse(body["sources"][0]["no_data"])
+        self.assertTrue(body["sources"][1]["no_data"])  # an empty feed is "no data", not "no fires"
 
     def test_only_last_24_hours(self):
         self.feed(_row(*CENTRAL_INDIA, 23), _row(*CENTRAL_INDIA, 25))
@@ -191,6 +193,8 @@ class SatelliteMessageTests(unittest.TestCase):
         provider.client_id = provider.client_secret = "test"
         self.patch(sp.SentinelHubProvider, "_get_token", lambda self: "token")
         self.patch(sp, "_provider", provider)
+        self.patch(sp.budget, "_path", None)  # tests must not count against the real allowance
+        self.patch(sp.budget, "_units", {})
         self.patch(sp, "_cache_read", lambda name: None)
         self.patch(sp, "_cache_write", lambda name, value: None)
 
@@ -302,6 +306,34 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(seen[0][-1], "TOO FEW YEARS")
 
 
+class ReviewFindingsTests(_Firms):
+    def test_empty_feed_alone_is_not_all_clear(self):
+        """Three feeds fail and the fourth answers without any data: nobody can say that the reserves are safe."""
+        def fetch(key, source):
+            return ([], None) if source == "VIIRS_SNPP_NRT" else ([], "request failed")
+        self._forget()
+        with mock.patch.object(gl, "_fetch_source", fetch):
+            body = client.get("/api/v1/alerts/summary").json()
+        self.assertFalse(body["available"])
+        self.assertEqual({z["status"] for z in body["zones"]}, {"unknown"})
+
+    def test_query_over_the_time_limit_runs_once(self):
+        import psycopg2.errors
+        from backend.services import database
+        pool, cur = mock.MagicMock(), mock.MagicMock()
+        cur.execute.side_effect = psycopg2.errors.QueryCanceled("time limit")
+        pool.getconn.return_value.cursor.return_value.__enter__.return_value = cur
+        with self.assertRaises(psycopg2.errors.QueryCanceled):
+            database._run(pool, "SELECT 1", None, "all")
+        self.assertEqual(cur.execute.call_count, 1)
+        pool.discard_idle.assert_not_called()
+
+    def test_waiting_time_is_readable(self):
+        from backend.middleware.rate_limit import too_many
+        self.assertIn("in 45 seconds", too_many(45).detail)
+        self.assertIn("in 20 hours", too_many(72_000).detail)
+
+
 class PublicInfoTests(unittest.TestCase):
     def test_model_info_hides_server_paths(self):
         body = client.get("/api/v1/model-info").json()
@@ -312,7 +344,7 @@ class PublicInfoTests(unittest.TestCase):
     def test_old_heatmap_is_explained(self):
         from backend.routers import heatmap
         with mock.patch.multiple(heatmap, _heatmap_cache=[{"lat": 20.0, "lon": 78.1, "risk": 50.0}],
-                                 _cache_epoch=time.time() - heatmap.MAX_STALE_SECONDS - 1, _cache_time="2026-01-01T00:00:00+00:00"):
+                                 _cache_weather=None, _cache_epoch=time.time() - heatmap.MAX_STALE_SECONDS - 1, _cache_time="2026-01-01T00:00:00+00:00"):
             body = client.get("/api/v1/heatmap").json()
         self.assertEqual((body["points"], body["expired_at"]), ([], "2026-01-01T00:00:00+00:00"))
 

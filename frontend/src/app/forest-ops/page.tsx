@@ -21,6 +21,7 @@ import WeatherNotes from "@/components/region-analysis/WeatherNotes";
 import ModelInfo from "@/components/region-analysis/ModelInfo";
 import { DarkCard } from "@/components/region-analysis/DarkCard";
 import { ErrorState, Skeleton } from "@/components/region-analysis/LoadingStates";
+import { PLACE_COLOR } from "@/components/region-analysis/placeColors";
 import type { MapFeature, OverlayKey } from "@/components/gis-portal/GISPortalMap";
 
 const GISPortalMap = dynamic(() => import("@/components/gis-portal/GISPortalMap"), {
@@ -35,7 +36,7 @@ const LAYERS: { key: OverlayKey; label: string; color: string }[] = [
   { key: "tiger", label: "Tiger reserve area", color: ZONE_COLORS.tiger_reserve.line },
   { key: "water", label: "Rivers & lakes", color: "#38BDF8" },
   { key: "roads", label: "Roads", color: "#FDE68A" },
-  { key: "places", label: "Villages & places", color: "#A78BFA" },
+  { key: "places", label: "Villages & places", color: PLACE_COLOR.village },
   { key: "alerts", label: "Fires inside reserves (24 h)", color: "#DC2626" },
 ];
 const ALL = (on: boolean) => Object.fromEntries(LAYERS.map((l) => [l.key, on])) as Record<OverlayKey, boolean>;
@@ -44,6 +45,12 @@ const MAP_KEY = [
   { label: "National park", c: ZONE_COLORS.national_park, dashed: false },
   { label: "Tiger reserve", c: ZONE_COLORS.tiger_reserve, dashed: true },
   { label: "Study area (approximate)", c: ZONE_COLORS.study_area, dashed: true },
+];
+
+const PLACE_KEY = [
+  { label: "Villages", color: PLACE_COLOR.village },
+  { label: "Police & public offices", color: PLACE_COLOR.office },
+  { label: "Named places", color: PLACE_COLOR.place },
 ];
 
 const STATUS: Record<ZoneSummary["status"], { label: string; dot: string }> = {
@@ -94,7 +101,11 @@ export default function ReserveRiskPage() {
   const clearPoint = useCallback(() => useAppStore.setState({ predictionMode: false, selectedPoint: null }), []);
   useEffect(() => { clearPoint(); return clearPoint; }, [clearPoint]);
 
-  const openRegion = (id: string) => { clearPoint(); setAlert(null); setFeature(null); setRegionId(id); };
+  const closeFeature = useCallback(() => { setFeature(null); setAlert(null); }, []);
+  const openRegion = (id: string) => {
+    clearPoint(); closeFeature(); setRegionId(id);
+    if (isMobile) setSidebar(false); // the panel covers the map there
+  };
   const openTab = (t: Tab) => { if (t !== "analysis") clearPoint(); setFeature(null); setTab(t); };
 
   // Analysis tab: a map click scores that point. Other tabs: a click on a feature shows its card.
@@ -103,10 +114,23 @@ export default function ReserveRiskPage() {
   }, [tab]);
   const onFeatureClick = useCallback((f: MapFeature) => { if (tab !== "analysis") setFeature(f); }, [tab]);
   const onAlertClick = useCallback((a: Alert) => {
+    if (getRegion(a.zone_id)) setRegionId(a.zone_id); // name, score and layers must belong to the reserve on the map
     setAlert(a);
     setFeature({ tag: "Fire seen by satellite", name: a.zone_name, detail: `${fmtIST(a.detected_at)} · ${power(a)}` });
     if (isMobile) setSidebar(false);
   }, [isMobile]);
+
+  // Escape closes the side panel on phones (it lies on top), else the feature card. The point card closes itself.
+  const panelOverMap = isMobile && sidebar;
+  useEffect(() => {
+    if (picked || (!feature && !panelOverMap)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (panelOverMap) setSidebar(false); else closeFeature();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [picked, feature, panelOverMap, closeFeature]);
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: "analysis", label: "Analysis", icon: Activity },
@@ -119,9 +143,13 @@ export default function ReserveRiskPage() {
     <div className="relative flex h-[calc(100dvh-65px)] overflow-hidden bg-slate-950">
       {sidebar && (
         <aside className="flex w-[340px] max-w-[calc(100vw-56px)] shrink-0 flex-col border-r border-slate-800 bg-[#0C1220] max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl">
-          <div className="border-b border-slate-800 px-4 pb-3 pt-4">
-            <h1 className="text-[16px] font-bold tracking-tight text-white">{tx("Reserve Risk Analysis")}</h1>
-            <p className="mt-0.5 text-[12px] leading-snug text-slate-400">{tx("Model fire risk, live weather and map layers per reserve")}</p>
+          <div className="relative border-b border-slate-800 px-4 pb-3 pt-4">
+            <button onClick={() => setSidebar(false)} aria-label={tx("Close")}
+              className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white md:hidden">
+              <X className="h-5 w-5" />
+            </button>
+            <h1 className="pr-10 text-[16px] font-bold tracking-tight text-white">{tx("Reserve Risk Analysis")}</h1>
+            <p className="mt-0.5 text-[12px] leading-snug text-slate-400">{tx("Model fire risk, weather and map layers per reserve")}</p>
             <EnglishNote className="mt-1 !text-slate-400" />
             <h2 className="mb-1.5 mt-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">{tx("Monitored areas")}</h2>
             <ul className="space-y-0.5">
@@ -318,6 +346,9 @@ export default function ReserveRiskPage() {
               ))}
               <li className="flex items-center gap-2 text-[12px] text-slate-200"><span className="mx-1.5 h-3 w-3 shrink-0 rounded-full border-2 border-orange-400" />{tx("Scored point")}</li>
               <li className="flex items-center gap-2 text-[12px] text-slate-200"><span className="mx-1.5 h-3 w-3 shrink-0 rounded-full bg-red-600 ring-1 ring-white" />{tx("Fires inside reserves (24 h)")}</li>
+              {PLACE_KEY.map((k) => (
+                <li key={k.label} className="flex items-center gap-2 text-[12px] text-slate-200"><span className="mx-1.5 h-3 w-3 shrink-0 rounded-full ring-1 ring-white" style={{ background: k.color }} />{tx(k.label)}</li>
+              ))}
             </ul>
           </div>
         )}
@@ -335,7 +366,7 @@ export default function ReserveRiskPage() {
                 <p className="text-[14px] font-bold text-white">{feature.name}</p>
                 {feature.detail && <p className="text-[12px] text-slate-300">{feature.detail}</p>}
               </div>
-              <button onClick={() => { setFeature(null); setAlert(null); }} aria-label={tx("Close")} className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
+              <button onClick={closeFeature} aria-label={tx("Close")} className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
             </div>
           )}
         </div>

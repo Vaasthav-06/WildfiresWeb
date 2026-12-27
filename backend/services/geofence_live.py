@@ -79,6 +79,14 @@ def _projector(lat0: float, lon0: float):
     return fwd, inv
 
 
+def _area_km2(geom) -> float:
+    """Area in an equal-area projection, the same formula as data/regions.json, so every page shows one figure."""
+    def equal_area(x, y, z=None):
+        lat = math.radians(y)
+        return 6371.0088 * math.radians(x) * math.cos(lat), 6371.0088 * lat
+    return round(transform(equal_area, geom).area, 1)
+
+
 def _round_coords(geom, nd: int = 5):
     return transform(lambda x, y, z=None: (round(x, nd), round(y, nd)), geom)
 
@@ -118,7 +126,7 @@ def fences() -> dict:
                 "id": f"{rid}-{z['kind']}",
                 "kind": z["kind"], "kind_label": KIND_LABEL[z["kind"]],
                 "name": z["name"], "official": z["official"], "source": z["source"],
-                "area_km2": round(transform(fwd, z["geom"]).area, 1),
+                "area_km2": _area_km2(z["geom"]),
                 "perimeter_km": round(transform(fwd, z["geom"]).length, 1),
                 "geom": z["geom"],
             })
@@ -236,10 +244,13 @@ def _fetch_all() -> dict:
         results = dict(zip(SOURCES, pool.map(lambda s: _fetch_source(key, s), SOURCES)))
     for rows, _ in results.values():
         _mark_india(rows)
-    sources = [{"id": s, "label": SOURCES[s], "ok": err is None,
+    # The box is large and always holds some fires, so a feed with no row at all in 5 days has sent no data
+    # (Suomi NPP in December 2026). That must not look like "no fires".
+    sources = [{"id": s, "label": SOURCES[s], "ok": err is None, "no_data": err is None and not rows,
                 "detections_india": sum(r["in_india"] for r in rows), "error": err}
                for s, (rows, err) in results.items()]
-    if not any(s["ok"] for s in sources):
+    # A feed without any data cannot tell that there is no fire, so on its own it does not count.
+    if not any(s["ok"] and not s["no_data"] for s in sources):
         raise FirmsUnavailable("NASA FIRMS could not be reached")
     rows = [r for s, (rs, _) in results.items() for r in rs]
     return {"fetched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),

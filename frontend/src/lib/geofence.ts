@@ -59,6 +59,8 @@ export interface SourceStatus {
   id: string;
   label: string;
   ok: boolean;
+  /** The feed answered but held no detection at all for 5 days: the satellite sent nothing. */
+  no_data?: boolean;
   detections_india: number;
   error: string | null;
 }

@@ -17,7 +17,7 @@ type Bench = {
 type Info = {
   benchmarks: Bench[]; sensitivity: Bench[]; test_set: string;
   paper: { paper_title: string; ci_note: string; principal_model: string; source: string; built: string;
-    dataset: Record<string, string>; thresholds: { balanced: number; high_precision: number; high_precision_precision: number; high_precision_recall: number };
+    dataset: Record<string, string>; thresholds: { balanced: number; balanced_weighted_precision?: number; high_precision: number; high_precision_precision: number; high_precision_recall: number };
     calibration: { ece_raw: number; ece_cal: number }; ablation_reference_auc: number };
   served_model: { name: string; box_test_auc: number; corrected_test_auc: number; retrained_auc: number; controls_outside_pct: number } | null;
   lozo: { zone: string; n_rows: number; lozo_auc: number; lozo_auc_lo: number; lozo_auc_hi: number; temporal_auc: number; recall: number; fpr: number }[];
@@ -97,7 +97,7 @@ export default function ModelMetrics() {
 /* ---------- shared bits ---------- */
 function Card({ title, children, icon }: { title?: string; children: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
       {title && <h2 className="mb-3 flex items-center gap-2 text-[15px] font-bold text-slate-800">{icon}{title}</h2>}
       {children}
     </section>
@@ -149,7 +149,7 @@ function PaperResults({ d }: { d: Info }) {
         <Kpi label="ROC-AUC" value={f3(fs.roc)} sub={`${f3(fs.roc_lo)} – ${f3(fs.roc_hi)}`} help="How well it ranks fire cells above non-fire cells. 0.5 = guessing, 1.0 = perfect." />
         <Kpi label="Avg. precision" value={f3(fs.ap)} sub={`${f3(fs.ap_lo)} – ${f3(fs.ap_hi)}`} help="Quality of its fire alarms across all cut-offs." />
         <Kpi label="Recall" value={pct(fs.recall)} help="Share of real fires it caught." />
-        <Kpi label="Precision" value={pct(fs.precision)} help="Share of its alarms that were real fires." />
+        <Kpi label="Precision" value={pct(fs.precision)} help={`Share of its alarms that were real fires, in a test where half of the cells are fires.${d.paper.thresholds.balanced_weighted_precision ? ` At the real share of fires it falls to ${pct(d.paper.thresholds.balanced_weighted_precision)}.` : ""}`} />
         <Kpi label="False alarms" value={pct(fs.fpr)} help="Share of non-fire cells it wrongly flagged." />
         <Kpi label="F1" value={f3(fs.f1)} help="One number that balances recall and precision." />
       </div>
@@ -220,7 +220,7 @@ function PaperResults({ d }: { d: Info }) {
 function Cell({ label, v, good }: { label: string; v: number; good?: boolean }) {
   return (
     <div className={`rounded-lg p-3 ${good ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`}>
-      <div className="text-[18px] font-bold tabular-nums">{v.toLocaleString("en-IN")}</div>
+      <div className="text-[18px] font-bold tabular-nums">{v.toLocaleString("en-US")}</div>
       <div className="text-[11px]">{label}</div>
     </div>
   );
@@ -279,12 +279,12 @@ function LiveModel({ d }: { d: Info }) {
 
 function Bar({ label, value, max, text, color = "#2563EB" }: { label: string; value: number; max: number; text: string; color?: string }) {
   return (
-    <div className="flex items-center gap-3 text-[13px]">
-      <span className="w-44 shrink-0 truncate text-slate-600">{label}</span>
-      <span className="relative h-5 flex-1 overflow-hidden rounded bg-slate-100">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] sm:flex-nowrap">
+      <span className="w-full shrink-0 truncate text-slate-600 sm:w-44">{label}</span>
+      <span className="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-slate-100">
         <span className="absolute inset-y-0 left-0 rounded" style={{ width: `${(Math.abs(value) / max) * 100}%`, background: color }} />
       </span>
-      <span className="w-24 shrink-0 text-right font-mono text-[12px] tabular-nums text-slate-600">{text}</span>
+      <span className="w-14 shrink-0 text-right font-mono sm:w-24 text-[12px] tabular-nums text-slate-600">{text}</span>
     </div>
   );
 }
@@ -313,7 +313,7 @@ function Checks({ d }: { d: Info }) {
               {d.lozo.map((z) => (
                 <tr key={z.zone} className="border-b border-slate-100">
                   <td className="py-2 text-slate-700">{z.zone}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-500">{z.n_rows.toLocaleString("en-IN")}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-500">{z.n_rows.toLocaleString("en-US")}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">{f3(z.temporal_auc)}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">{f3(z.lozo_auc)} [{f3(z.lozo_auc_lo)}–{f3(z.lozo_auc_hi)}]</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-600">{f3(z.lozo_auc - z.temporal_auc)}</td>
@@ -329,7 +329,7 @@ function Checks({ d }: { d: Info }) {
           <p className="mb-3 text-[12.5px] leading-relaxed text-slate-500">
             Same XGBoost, same fires, two ways of choosing non-fire cells. DCNS picks them on the same date and not next to a fire; random picks them anywhere, any day.
           </p>
-          <table className="w-full text-[13px]">
+          <div className="overflow-x-auto"><table className="w-full text-[13px]">
             <thead><tr className="border-b border-slate-200 text-[12px] text-slate-500">
               <th className="py-2 text-left font-semibold">Method</th><th className="px-2 py-2 text-right font-semibold">ROC-AUC</th>
               <th className="px-2 py-2 text-right font-semibold">Recall</th><th className="px-2 py-2 text-right font-semibold">False alarms</th>
@@ -344,7 +344,7 @@ function Checks({ d }: { d: Info }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="mt-3 text-[12px] leading-relaxed text-slate-500">
             DCNS keeps one cut-off working in every season. It does not rank fires better inside the monsoon months.
           </p>
@@ -358,7 +358,7 @@ function Checks({ d }: { d: Info }) {
               return (
                 <div key={a.group}>
                   <p className="mb-1 text-[12.5px] font-medium text-slate-700">{a.group}</p>
-                  <Bar label="Values scrambled" value={a.delta} max={maxDrop} text={f3(a.delta)} color="#F97316" />
+                  <Bar label="Replaced by its average" value={a.delta} max={maxDrop} text={f3(a.delta)} color="#F97316" />
                   {r && <div className="mt-1"><Bar label="Removed, model retrained" value={r.delta} max={maxDrop} text={f3(r.delta)} color="#FDBA74" /></div>}
                 </div>
               );
@@ -370,7 +370,7 @@ function Checks({ d }: { d: Info }) {
       <Card title={`Score month by month (ROC-AUC from ${f3(lo)} to ${f3(hi)})`}>
         <div className="flex h-40 items-end gap-1">
           {months.map((m) => (
-            <div key={m.month} className="group relative flex-1" title={`${m.month}: ROC-AUC ${f3(m.roc)}, ${m.positives.toLocaleString("en-IN")} fires`}>
+            <div key={m.month} className="group relative flex-1" title={`${m.month}: ROC-AUC ${f3(m.roc)}, ${m.positives.toLocaleString("en-US")} fires`}>
               <div className="rounded-t bg-blue-500 transition-colors group-hover:bg-blue-700" style={{ height: `${((m.roc - 0.7) / 0.3) * 160}px` }} />
             </div>
           ))}

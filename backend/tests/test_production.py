@@ -271,7 +271,7 @@ class OutsideServiceFailureTests(unittest.TestCase):
 
     def test_weather_blocked(self):
         import time
-        from wildfire_engine.weather.client import weather_client
+        from wildfire_engine.weather.client import model_weather_time, weather_client
         from backend.routers.predict import _prediction_cache
         from backend.routers.region_analysis import _region_cache
         _prediction_cache._data.clear()
@@ -279,13 +279,13 @@ class OutsideServiceFailureTests(unittest.TestCase):
         with mock.patch.object(weather_client, "_blocked_until", time.monotonic() + 600):
             r = client.get("/api/v1/predict?lat=23.0&lon=80.0")
             self.assertEqual(r.status_code, 503)
-            self.assertIn("Live weather is unavailable", r.json()["detail"])
+            self.assertIn("Weather data is unavailable", r.json()["detail"])
             self.assertEqual(client.get("/api/v1/region-analysis/kukrail").status_code, 503)
             # The browser's own readings (fallback in lib/liveWeather.ts) still give a real prediction.
             r = client.get("/api/v1/predict?lat=23.0&lon=80.0&temperature=31&humidity=40&wind=3")
             self.assertEqual(r.status_code, 200, r.text)
             self.assertIn("wildfire_risk", r.json())
-        self.assertIsNone(_prediction_cache.get((23.0, 80.0)))  # visitor readings are never cached
+        self.assertIsNone(_prediction_cache.get((23.0, 80.0, model_weather_time())))  # visitor readings are never cached
 
 
 class SatelliteBudgetTests(unittest.TestCase):

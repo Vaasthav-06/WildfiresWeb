@@ -8,6 +8,7 @@ import { ZONE_COLORS, fmtIST, osmKind } from "@/lib/geofence";
 import type { Alert } from "@/hooks/useAlerts";
 import { useQueryFetch } from "@/hooks/useQueryFetch";
 import { escapeHtml } from "@/lib/escapeHtml";
+import { PLACE_COLOR } from "@/components/region-analysis/placeColors";
 
 export type OverlayKey = "outlines" | "tiger" | "water" | "roads" | "places" | "alerts";
 
@@ -27,7 +28,6 @@ interface Props {
 
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
 const LABEL_ZOOM = 12; // names of places are always shown from this zoom on; before that on hover
-const PLACE_COLOR = { village: "#A78BFA", office: "#60A5FA", place: "#F472B6" } as const;
 const PLACE_TAG = { village: "Village", office: "Police / public office", place: "Named place" } as const;
 
 /** Satellite map of one reserve with its outline, OpenStreetMap features and satellite fires. */

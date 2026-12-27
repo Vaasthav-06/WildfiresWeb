@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FileDown } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import Legend from "@/components/panels/Legend";
 import LayerControls from "@/components/panels/LayerControls";
@@ -10,6 +9,7 @@ import ForestFilter from "@/components/panels/ForestFilter";
 import TopRisksPanel from "@/components/panels/TopRisksPanel";
 import MobilePanels from "@/components/panels/MobilePanels";
 import HeatmapNotice from "@/components/overlays/HeatmapNotice";
+import PdfButton from "@/components/ui/pdf-button";
 import { api } from "@/lib/constants";
 import { useLang } from "@/components/auth/LanguageProvider";
 
@@ -40,14 +40,12 @@ export default function Home() {
       </div>
       <MobilePanels />
       <PredictionModal />
-      <a
-        href={api(`/api/v1/reports/fire-risk?lang=${lang}`)}
-        download
-        className="absolute bottom-6 right-[18rem] z-30 hidden items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-[12px] font-semibold text-blue-600 shadow-lg ring-1 ring-slate-200/80 transition-colors hover:bg-blue-50 md:flex"
-      >
-        <FileDown className="h-4 w-4" />
-        {t("dashboard", "report")}
-      </a>
+      <div className="absolute bottom-6 right-[18rem] z-30 hidden md:block">
+        <PdfButton url={api(`/api/v1/reports/fire-risk?lang=${lang}`)} filename="india_fire_report.pdf"
+          className="flex items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-[12px] font-semibold text-blue-600 shadow-lg ring-1 ring-slate-200/80 transition-colors hover:bg-blue-50 disabled:opacity-70">
+          {t("dashboard", "report")}
+        </PdfButton>
+      </div>
     </main>
   );
 }

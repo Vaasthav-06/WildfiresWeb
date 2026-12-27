@@ -2,10 +2,11 @@
 
 import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Crosshair, FileDown, Square, Trees, X } from "lucide-react";
+import { Crosshair, Square, Trees, X } from "lucide-react";
 import { api } from "@/lib/constants";
 import { useLang } from "@/components/auth/LanguageProvider";
 import EnglishNote from "@/components/ui/english-note";
+import PdfButton from "@/components/ui/pdf-button";
 import { useAreaAnalysis, useVegetationZones } from "@/hooks/useDeforestation";
 import ZoneList from "@/components/deforestation/ZoneList";
 import DetailPanel, { type PanelData } from "@/components/deforestation/DetailPanel";
@@ -136,13 +137,10 @@ export default function DeforestationPage() {
               <X className="h-4 w-4" /> {tx("Clear")}
             </button>
           )}
-          <a
-            href={api(`/api/v1/reports/deforestation?lang=${lang}`)}
-            download
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50"
-          >
-            <FileDown className="h-4 w-4" /> {t("deforestation", "report")}
-          </a>
+          <PdfButton url={api(`/api/v1/reports/deforestation?lang=${lang}`)} filename="vegetation_trend_report.pdf"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-70">
+            {t("deforestation", "report")}
+          </PdfButton>
         </div>
       </div>
       <ZoneList
@@ -156,9 +154,9 @@ export default function DeforestationPage() {
       </div>
 
       {drawMode && (
-        <div role="status" className="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-xl bg-blue-600 px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-xl animate-in fade-in">
+        <div role="status" className="absolute bottom-28 left-1/2 z-10 w-max max-w-[90%] sm:bottom-6 -translate-x-1/2 rounded-xl bg-blue-600 px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-xl animate-in fade-in">
           <Crosshair className="-mt-0.5 mr-1.5 inline h-4 w-4" />
-          {tx("Drag on the map to draw a rectangle (1–10,000 km²). Press Esc to cancel.")}
+          {tx("Drag on the map to draw a rectangle (1–10,000 km²).")} <span className="hidden sm:inline">{tx("Press Esc to cancel.")}</span>
         </div>
       )}
 

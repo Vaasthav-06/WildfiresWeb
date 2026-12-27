@@ -1,14 +1,10 @@
 "use client";
 
 import { PANEL } from "@/lib/constants";
+import { fmtIST } from "@/lib/geofence";
 import { RISK_BANDS, RISK_GRADIENT_CSS } from "@/lib/risk";
 import { useHeatmapSummary } from "@/hooks/useHeatmap";
 import { useLang } from "@/components/auth/LanguageProvider";
-
-function fmtTime(iso: string) {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
-}
 
 /** Risk bands with how many map cells fall in each one right now. */
 export function LegendBody() {
@@ -45,7 +41,7 @@ export function LegendBody() {
         </div>
         <p className="mt-2.5 border-t border-slate-100 pt-2 text-[10.5px] leading-snug text-slate-500">{t("dashboard", "scoreNote")}</p>
         {data?.source === "model" && data.generated_at && (
-          <p className="mt-1 text-[10.5px] text-slate-400">{t("dashboard", "updated")}: {fmtTime(data.generated_at)} IST</p>
+          <p className="mt-1 text-[10.5px] text-slate-400">{t("dashboard", "updated")}: {fmtIST(data.generated_at)}{data.weather_time && <><br />{t("dashboard", "weatherOf")}: {fmtIST(data.weather_time)}</>}</p>
         )}
     </div>
   );

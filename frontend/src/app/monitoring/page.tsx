@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/constants";
 import { fetchJson } from "@/lib/fetchJson";
 import { useLang } from "@/components/auth/LanguageProvider";
@@ -78,6 +78,7 @@ function seasonPeriod(year: number, fromM: number, toM: number): Period & { clip
 
 function checkPeriod(p: Period, label: string, limits: Limits | null): string | null {
   if (!p.start || !p.end) return `${label}: enter both dates.`;
+  if (p.start > todayIso()) return `${label}: this period has not started yet.`;
   if (p.start > p.end) return `${label}: the start date is after the end date.`;
   const earliest = limits?.earliest_date ?? "2015-06-23";
   if (p.start < earliest) return `${label}: Sentinel-2 images start on ${fmtDate(earliest)}.`;
@@ -87,10 +88,18 @@ function checkPeriod(p: Period, label: string, limits: Limits | null): string | 
   return null;
 }
 
+const noStore = () => () => {};
+
+/** Drawn only in the browser: the page depends on today's date, and the ready-made page keeps the date it was built on. */
+export default function MonitoringPage() {
+  const inBrowser = useSyncExternalStore(noStore, () => true, () => false);
+  return inBrowser ? <Monitoring /> : <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC]" />;
+}
+
 /** The last year whose October-December season is over. */
 const LAST_FULL_YEAR = String(new Date().getUTCFullYear() - 1);
 
-export default function MonitoringPage() {
+function Monitoring() {
   const { tx } = useLang();
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [zoneId, setZoneId] = useState<number | null>(null);
@@ -111,6 +120,8 @@ export default function MonitoringPage() {
   });
 
   const [scanning, setScanning] = useState(false);
+  const [scanZone, setScanZone] = useState("");
+  const panelRef = useRef<HTMLDivElement>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [tab, setTab] = useState<"scan" | "history">("scan");
@@ -173,6 +184,10 @@ export default function MonitoringPage() {
   const runScan = useCallback(async () => {
     if (!zoneId || !plan.before || !plan.after || plan.error) return;
     setScanning(true); setScanError(null); setResult(null); setTab("scan");
+    setScanZone(zones.find((z) => z.id === zoneId)?.name ?? "the zone");
+    // On a phone or tablet the results are far below the button, so go there.
+    const panel = panelRef.current;
+    if (panel && panel.getBoundingClientRect().top > window.innerHeight * 0.6) panel.scrollIntoView({ behavior: "smooth", block: "start" });
     try {
       const r = await fetchJson<ScanResult>(api("/api/v1/monitoring/scan"), {
         method: "POST",
@@ -191,7 +206,7 @@ export default function MonitoringPage() {
     } finally {
       setScanning(false);
     }
-  }, [zoneId, plan, loadHistory]);
+  }, [zoneId, zones, plan, loadHistory]);
 
   const downloadEvidence = useCallback(() => {
     if (!result) return;
@@ -332,7 +347,7 @@ export default function MonitoringPage() {
           </div>
 
           {/* Main content */}
-          <div className="lg:col-span-2 space-y-6 min-w-0">
+          <div ref={panelRef} className="lg:col-span-2 space-y-6 min-w-0 scroll-mt-20">
             {/* Tabs */}
             <div className="flex gap-1 border-b border-slate-200">
               {[{ key: "scan" as const, label: "Change Detection", icon: Activity }, { key: "history" as const, label: "Scan History", icon: Clock }].map((t) => (
@@ -348,7 +363,7 @@ export default function MonitoringPage() {
               <div className="flex flex-col items-center justify-center py-16 rounded-2xl bg-white ring-1 ring-slate-200/60">
                 <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-blue-600 border-t-transparent mb-4" />
                 <p className="text-[14px] font-semibold text-slate-700">{tx("Measuring satellite images...")}</p>
-                <p className="text-[12px] text-slate-400 mt-1 text-center px-4">Reading every clear Sentinel-2 image of {zone?.name ?? "the zone"} in both periods. A new period takes about 10–60 seconds; one measured before shows at once.</p>
+                <p className="text-[12px] text-slate-400 mt-1 text-center px-4">Reading every clear Sentinel-2 image of {scanZone} in both periods. A new period takes about 10–60 seconds; one measured before shows at once.</p>
               </div>
             )}
 
@@ -378,7 +393,7 @@ export default function MonitoringPage() {
                 {/* Severity banner */}
                 <div className="rounded-2xl border-2 bg-white p-5" style={{ borderColor: SEV_COLORS[sev] }}>
                   <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="rounded-full px-3 py-1 text-[12px] font-bold text-white" style={{ background: SEV_COLORS[sev] }}>{sev === "none" ? "NO CLEAR CHANGE" : result.severity.toUpperCase()}</span>
+                    <span className="rounded-full px-3 py-1 text-[12px] font-bold text-white" style={{ background: SEV_COLORS[sev] }}>{tx(sev === "none" ? "NO CLEAR CHANGE" : result.severity.toUpperCase())}</span>
                     <span className="text-[13px] font-semibold" style={{ color: SEV_COLORS[sev] }}>
                       {result.change_type === "declining" ? <TrendingDown className="h-4 w-4 inline" /> : result.change_type === "improving" ? <TrendingUp className="h-4 w-4 inline" /> : <Minus className="h-4 w-4 inline" />} {tx(result.change_type === "declining" ? "less green" : result.change_type === "improving" ? "greener" : "about the same")}
                     </span>
@@ -485,7 +500,7 @@ export default function MonitoringPage() {
                   <div key={h.id} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200/60">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white" style={{ background: SEV_COLORS[h.severity] || "#94A3B8" }}>{h.severity === "none" ? "NO CLEAR CHANGE" : h.severity.toUpperCase()}</span>
+                        <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white" style={{ background: SEV_COLORS[h.severity] || "#94A3B8" }}>{tx(h.severity === "none" ? "NO CLEAR CHANGE" : h.severity.toUpperCase())}</span>
                         <span className="text-[13px] font-bold text-slate-700">{h.zone_name}</span>
                       </div>
                       <span className="text-[11px] text-slate-400">measured {new Date(h.created_at).toLocaleString()}</span>

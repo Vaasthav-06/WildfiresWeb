@@ -69,7 +69,7 @@ export default function RiskCellCard({ lat, lon, risk, pinned, onClose, onCheck 
               onClick={onCheck}
               className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-white/10 px-2 py-1.5 text-[11.5px] font-semibold text-white ring-1 ring-white/15 transition-colors hover:bg-white/20"
             >
-              <Crosshair className="h-3.5 w-3.5" /> {tx("Live check at this spot")}
+              <Crosshair className="h-3.5 w-3.5" /> {tx("Check this exact spot")}
             </button>
           )
         ) : (

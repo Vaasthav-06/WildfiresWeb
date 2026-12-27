@@ -7,7 +7,7 @@ from fastapi.responses import Response
 
 from backend import settings
 from backend.middleware.rate_limit import rate_limit
-from backend.services.database import DatabaseUnavailable, is_available
+from backend.services.database import DatabaseUnavailable
 from backend.services.firms import get_firms
 from backend.services.report_service import generate_fire_risk_pdf, generate_deforestation_pdf
 from backend.services.ttl_cache import TTLCache
@@ -34,7 +34,7 @@ def _pdf(key: tuple, build, complete=lambda: True) -> bytes:
 @router.get("/fire-risk", dependencies=[Depends(_limit)])
 def download_fire_risk_report(lang: Lang = Query("en")):
     pdf = _pdf(("fire-risk", lang), lambda: generate_fire_risk_pdf(lang=lang),
-               complete=lambda: is_available() and bool(get_firms()[1]))
+               complete=lambda: bool(get_firms()[1]))
     filename = "bharat_van_agni_vishleshan.pdf" if lang == "hi" else "india_fire_risk_analysis.pdf"
     return Response(
         content=pdf,

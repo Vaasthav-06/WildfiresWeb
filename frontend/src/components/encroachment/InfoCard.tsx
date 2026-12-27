@@ -1,7 +1,11 @@
 "use client";
 
 import { ExternalLink, Loader2, MapPin, X } from "lucide-react";
+import { useLang } from "@/components/auth/LanguageProvider";
 import { INDEX_LABEL, signed, type IndexKey, type PatchProps, type PointInfo } from "@/lib/encroachment";
+
+/** Built-up or burned ground that was not forest before (older result files do not say). */
+export const notForestBefore = (p: PatchProps & { was_forest?: boolean }) => p.is_loss && p.was_forest === false;
 
 const SHELL = "pointer-events-auto w-[22rem] max-w-full rounded-2xl bg-white/97 p-4 shadow-xl shadow-slate-900/20 ring-1 ring-slate-200/80 backdrop-blur animate-in fade-in slide-in-from-bottom-2 duration-200";
 
@@ -22,10 +26,11 @@ function Links({ lat, lon, before, after }: { lat: number; lon: number; before: 
 }
 
 export function PatchCard({ p, before, after, onClose }: { p: PatchProps; before: number; after: number; onClose: () => void }) {
+  const { tx } = useLang();
   const rows: [string, string][] = [
-    ["Area", `${p.area_ha.toFixed(2)} ha (${p.pixels.toLocaleString("en-IN")} pixels of 20 m)`],
+    ["Area", `${p.area_ha.toFixed(2)} ha (${p.pixels.toLocaleString("en-IN")} pixels of about ${Math.round(Math.sqrt((p.area_ha * 10_000) / p.pixels))} m)`],
     ["Where", p.zone === "inside" ? `Inside the boundary (${p.inside_pct}%)` : `Outside, within the ring (${p.inside_pct}% inside)`],
-    ["Land cover", `${p.lc_before} → ${p.lc_after}`],
+    ["Land cover", `${tx(p.lc_before)} → ${tx(p.lc_after)}`],
     ["NDVI", `${p.ndvi_before.toFixed(3)} → ${p.ndvi_after.toFixed(3)} (${signed(p.d_ndvi)})`],
     ["NBR / BSI change", `${signed(p.d_nbr)} / ${signed(p.d_bsi)}`],
     ["Centre", `${p.lat.toFixed(5)}° N, ${p.lon.toFixed(5)}° E`],
@@ -36,7 +41,7 @@ export function PatchCard({ p, before, after, onClose }: { p: PatchProps; before
       <div className="mb-2 flex items-start gap-2">
         <span className="mt-1 h-3 w-3 shrink-0 rounded-sm" style={{ background: p.color }} />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[14px] font-bold text-slate-900">{p.label}</h3>
+          <h3 className="text-[14px] font-bold text-slate-900">{tx(p.label)}</h3>
           <p className="text-[11.5px] text-slate-500">Patch {p.id} · {before} → {after}</p>
         </div>
         <button onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close"><X className="h-4 w-4" /></button>
@@ -46,6 +51,11 @@ export function PatchCard({ p, before, after, onClose }: { p: PatchProps; before
           <div key={k} className="flex gap-2"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="tabular-nums text-slate-800">{v}</dd></div>
         ))}
       </dl>
+      {notForestBefore(p) && (
+        <p className="mb-2.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11.5px] leading-snug text-slate-700">
+          Most of this patch was not forest in {before}, so it is not counted as forest loss.
+        </p>
+      )}
       {p.class === "water" && (
         <p className="mb-2.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11.5px] leading-snug text-sky-800">
           Water was present here in one of the years (a reservoir, wetland or river that rises and falls). This is not counted

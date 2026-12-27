@@ -1,12 +1,13 @@
 """PDF reports built from stored and live measurements (fixed templates, no model output)."""
 
-import io, logging
-from datetime import datetime, timezone
+import json, logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fpdf import FPDF
-from backend.services.database import DatabaseUnavailable, query_strict
+from backend.services.database import query_strict
 
 logger = logging.getLogger(__name__)
+_REGIONS_FILE = Path(__file__).resolve().parents[2] / "data" / "regions.json"
 
 ACCENT = (37, 99, 235)       # blue-600
 DARK = (15, 23, 42)           # slate-900
@@ -91,22 +92,32 @@ EN = {
 }
 
 
+def _ist(when: datetime) -> str:
+    return when.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %B %Y, %I:%M %p IST")
+
+
 def _t(lang: str, key: str) -> str:
     return (HI if lang == "hi" else EN).get(key, key)
 
 
-def _build_pdf(title: str, subtitle: str, lang: str = "en") -> FPDF:
+def _build_pdf(title: str, subtitle: str, lang: str = "en", sources: str = "NASA FIRMS (VIIRS, MODIS) · OpenStreetMap") -> FPDF:
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=20)
 
     font_path = Path(__file__).parent / "NotoSansDevanagari.ttf"
     if font_path.exists():
-        pdf.add_font("Uni", "", str(font_path), uni=True)
-        pdf.add_font("Uni", "B", str(font_path), uni=True)
-        pdf.add_font("Uni", "I", str(font_path), uni=True)
+        pdf.add_font("Uni", "", str(font_path))
+        pdf.add_font("Uni", "B", str(font_path))
+        pdf.add_font("Uni", "I", str(font_path))
     else:
         pdf.add_font("Uni", "", "Courier")
         pdf.add_font("Uni", "B", "Courier")
+
+    if lang == "hi":
+        try:
+            pdf.set_text_shaping(True)  # joins Hindi letters and vowel signs correctly
+        except Exception as e:  # uharfbuzz is not installed
+            logger.warning("Hindi letters in the PDF are not joined correctly: %s", e)
 
     pdf.add_page()
 
@@ -142,11 +153,11 @@ def _build_pdf(title: str, subtitle: str, lang: str = "en") -> FPDF:
     pdf.multi_cell(180, 6, subtitle, align="C")
     pdf.ln(4)
 
-    now = datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")
+    now = _ist(datetime.now(timezone.utc))
     pdf.set_font("Uni", "", 9)
     pdf.set_text_color(*MUTED)
     pdf.cell(0, 6, f"Generated: {now}", ln=True, align="C")
-    pdf.cell(0, 6, "Data Sources: NASA FIRMS VIIRS · Open-Meteo · PostGIS · ESA Sentinel-2 CDSE", ln=True, align="C")
+    pdf.cell(0, 6, f"Data sources: {sources}", ln=True, align="C")
     pdf.ln(6)
 
     return pdf
@@ -222,7 +233,8 @@ REAL_ZONES = "z.geom IS NOT NULL AND z.metadata->>'real_source' IS NOT NULL"
 
 
 def _footer(pdf: FPDF, lang: str) -> None:
-    pdf.ln(8)
+    pdf.set_auto_page_break(False)  # the footer fits in the bottom margin; it must not start a new page alone
+    pdf.set_y(min(pdf.get_y() + 8, pdf.h - 16))
     pdf.set_draw_color(*ACCENT)
     pdf.line(15, pdf.get_y(), 195, pdf.get_y())
     pdf.ln(4)
@@ -249,10 +261,7 @@ def _vegetation_series(zone_id: int | None = None) -> dict:
 def generate_fire_risk_pdf(lang: str = "en") -> bytes:
     from backend.services.firms import get_firms
     firms_data, firms_time = get_firms()
-    try:
-        zones = query_strict(f"SELECT z.name, z.state, z.area_ha, z.metadata FROM zones z WHERE {REAL_ZONES} AND z.type = 'reserve' ORDER BY z.name", ())
-    except DatabaseUnavailable:
-        zones = None  # the fire counts below need no database
+    zones = list(json.loads(_REGIONS_FILE.read_text(encoding="utf-8")).values())  # the same five areas as the pages
 
     hi = lang == "hi"
     pdf = _build_pdf("भारतीय वन अग्नि जोखिम विश्लेषण" if hi else "Indian Forest Fire Report",
@@ -263,31 +272,28 @@ def generate_fire_risk_pdf(lang: str = "en") -> bytes:
     detected = str(len(firms_data)) if firms_time else "N/A"
     _kpi_row(pdf, [
         (_t(lang, "active_fires"), detected, "#DC2626"),
-        (_t(lang, "monitored"), str(len(zones)) if zones is not None else "N/A", "#2563EB"),
+        (_t(lang, "monitored"), str(len(zones)), "#2563EB"),
     ])
-    _body_text(pdf, (f"NASA FIRMS data fetched at {firms_time} (mainland India, last 24 hours)."
+    _body_text(pdf, (f"NASA FIRMS data fetched {_ist(datetime.fromisoformat(firms_time.replace('Z', '+00:00')))} (mainland India, last 24 hours)."
                      if firms_time else "Live FIRMS fire data is not available right now."), size=9)
 
     _section_header(pdf, _t(lang, "zone_details"))
-    rows = [[z["name"][:30], (z.get("state") or "")[:15], f"{z['area_ha']:,.0f}" if z.get("area_ha") else "N/A",
-             "OpenStreetMap" if (z.get("metadata") or {}).get("official_boundary") else "Study area"] for z in zones or []]
-    if zones is None:
-        _body_text(pdf, "The reserve list is not available right now (the database cannot be reached).", size=9)
-    else:
-        _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
+    rows = [[z["name"], z["state"], f"{z['area_sq_km'] * 100:,.0f}",
+             "OpenStreetMap" if z["official_boundary"] else "Study area"] for z in zones]
+    _table(pdf, [_t(lang, "name"), _t(lang, "state"), _t(lang, "area_ha"), "Boundary"], rows, [65, 45, 35, 35])
 
     _section_header(pdf, _t(lang, "data_sources"))
     _bullet(pdf, "NASA FIRMS near real time (VIIRS NOAA-20, NOAA-21, Suomi NPP; MODIS) - fire detections.")
     _bullet(pdf, "OpenStreetMap - park outlines; study areas are approximate rectangles.")
-    _bullet(pdf, "Copernicus Sentinel-2 L2A - NDVI.")
     _footer(pdf, lang)
     return pdf.output()
 
 
 def generate_deforestation_pdf(zone_id: int = None, lang: str = "en") -> bytes:
     series = _vegetation_series(zone_id)
-    pdf = _build_pdf("वन कटाई प्रवृत्ति रिपोर्ट" if lang == "hi" else "Vegetation Trend Report",
-                     "Sentinel-2 NDVI, same season each year", lang)
+    pdf = _build_pdf("वनस्पति प्रवृत्ति रिपोर्ट" if lang == "hi" else "Vegetation Trend Report",
+                     "Sentinel-2 NDVI, same season each year", lang,
+                     sources="ESA Copernicus Sentinel-2 L2A (NDVI) · OpenStreetMap (outlines)")
     pdf.ln(2)
     if not series:
         _body_text(pdf, "No measured vegetation data is available for this selection.", size=10)

@@ -5,7 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "@/stores/appStore";
-import { INDIA_CENTER, INDIA_ZOOM } from "@/lib/constants";
+import { INDIA_CENTER, INDIA_VIEW, INDIA_ZOOM } from "@/lib/constants";
 import { HEATMAP_BOUNDS, HEATMAP_CELL_DEG, cellKey } from "@/lib/risk";
 import { fetchJson } from "@/lib/fetchJson";
 import { INDIA_OUTLINE_URL, allRings, type OutlineGeoJSON } from "@/lib/indiaOutline";
@@ -49,6 +49,7 @@ export default function MapView() {
   const firmsVisible = useAppStore((s) => s.firmsVisible);
   const alertsVisible = useAppStore((s) => s.alertsVisible);
   const reserve = useAppStore((s) => s.activeReserve);
+  const reserveChoice = useAppStore((s) => s.reserveChoice);
   const selectedPoint = useAppStore((s) => s.selectedPoint);
   const flyTo = useAppStore((s) => s.flyTo);
   const setFlyTo = useAppStore((s) => s.setFlyTo);
@@ -76,6 +77,7 @@ export default function MapView() {
       maxBounds: L.latLngBounds([0.0, 60.0], [42.0, 104.0]),
       maxBoundsViscosity: 1.0,
     });
+    m.fitBounds(INDIA_VIEW, { animate: false }); // all of India on every screen size
     L.control.zoom({ position: "topleft" }).addTo(m);
     L.control.attribution({ position: "bottomright", prefix: false }).addTo(m);
     L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 110 }).addTo(m);
@@ -210,10 +212,15 @@ export default function MapView() {
       const cell = st.heatmapVisible ? byCell.get(cellKey(e.latlng.lat, e.latlng.lng)) : undefined;
       setPin(cell ? { cell, at: e.latlng, version: versionRef.current } : null);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPin(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPin(null);
+      const st = useAppStore.getState();
+      if (st.predictionMode && !st.selectedPoint) st.setPredictionMode(false); // leave "Click the map"
+    };
     map.on("click", onClick);
-    window.addEventListener("keydown", onKey);
-    return () => { map.off("click", onClick); window.removeEventListener("keydown", onKey); };
+    window.addEventListener("keydown", onKey, true); // first in line: Leaflet keeps the key once a popup was open
+    return () => { map.off("click", onClick); window.removeEventListener("keydown", onKey, true); };
   }, [map, byCell]);
 
   // The pinned card closes when a new heatmap arrives or the layer is hidden.
@@ -246,8 +253,8 @@ export default function MapView() {
     if (!map) return;
     if (firstView.current) { firstView.current = false; if (!reserve) return; }
     if (reserve) map.flyToBounds(L.latLngBounds(reserve.bounds), { padding: [60, 60], duration: 1.0, maxZoom: 12 });
-    else map.flyTo([INDIA_CENTER[1], INDIA_CENTER[0]], INDIA_ZOOM, { duration: 0.8 });
-  }, [map, reserve]);
+    else map.flyToBounds(INDIA_VIEW, { duration: 0.8 });
+  }, [map, reserve, reserveChoice]);
 
   useEffect(() => {
     if (!map || !flyTo) return;
@@ -272,11 +279,13 @@ export default function MapView() {
   };
   const showHover = hover && hoverPos && !(activePin && activePin.cell === hover.cell);
   // Pinned card sits just above its cell.
-  let pinPos: { left: number; top: number } | null = null;
+  let pinPos: { left: number; top: number; arrow: number } | null = null;
   if (activePin && map && !zooming) {
     const c = map.latLngToContainerPoint([activePin.cell.lat, activePin.cell.lon]);
     const n = map.latLngToContainerPoint([activePin.cell.lat + HALF, activePin.cell.lon]);
-    pinPos = { left: c.x, top: n.y - 10 };
+    // Keep the whole card on the screen (it is 224 px wide and about 190 px high); the small arrow stays at the cell.
+    const left = Math.min(Math.max(c.x, CARD_W / 2 + 8), Math.max(size.w - CARD_W / 2 - 8, CARD_W / 2 + 8));
+    pinPos = { left, top: Math.max(n.y - 10, 200), arrow: Math.min(Math.max(c.x - left, -CARD_W / 2 + 16), CARD_W / 2 - 16) };
   }
 
   return (
@@ -291,7 +300,7 @@ export default function MapView() {
         </div>
       )}
       {activePin && pinPos && (
-        <div className="absolute z-[36] -translate-x-1/2 -translate-y-full" style={pinPos}>
+        <div className="absolute z-[36] -translate-x-1/2 -translate-y-full" style={{ left: pinPos.left, top: pinPos.top }}>
           <RiskCellCard
             lat={activePin.cell.lat} lon={activePin.cell.lon} risk={activePin.cell.risk} pinned
             onClose={() => setPin(null)}
@@ -300,11 +309,11 @@ export default function MapView() {
               setPin(null);
             }}
           />
-          <div className="mx-auto h-2.5 w-2.5 -translate-y-1.5 rotate-45 bg-slate-950/85" />
+          <div className="relative mx-auto h-2.5 w-2.5 -translate-y-1.5 rotate-45 bg-slate-950/85" style={{ left: pinPos.arrow }} />
         </div>
       )}
       {ready && heatmapVisible && (
-        <p className="pointer-events-none absolute bottom-1.5 left-1/2 z-[5] hidden -translate-x-1/2 text-[10px] text-white/45 md:block">
+        <p className="pointer-events-none absolute bottom-1.5 left-1/2 z-[5] hidden -translate-x-1/2 text-[10px] text-white/70 min-[1700px]:block">
           Colours blend between 0.5° cell centres · hover a cell for its exact model score
         </p>
       )}

@@ -15,6 +15,8 @@ export {
   API_URL as API_BASE,
 };
 
+/** South-west and north-east corners of mainland India, [lat, lon]. */
+export const INDIA_VIEW: [[number, number], [number, number]] = [[7.5, 68], [35.7, 97.4]];
 export const INDIA_CENTER: [number, number] = [
   Number(process.env.NEXT_PUBLIC_MAP_DEFAULT_LON) || 78.5,
   Number(process.env.NEXT_PUBLIC_MAP_DEFAULT_LAT) || 22.5,

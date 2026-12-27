@@ -7,7 +7,8 @@ this runs here, on a computer that has data/imagery, and writes to frontend/publ
   <region>/<before>-<after>.json   analysis of the pair (the page builds the downloads from it)
   <region>/img/*.png               one map image per layer (Web Mercator)
 
-Usage: python scripts/data/export_landcover_static.py
+Usage: python scripts/data/export_landcover_static.py [--json-only]
+--json-only rewrites the analyses and the method text and keeps the map images (when no class or image changed).
 """
 import io
 import json
@@ -62,6 +63,19 @@ def stitch(grid, render, path, colours=128):
     img.quantize(colours, method=Image.Quantize.FASTOCTREE).save(path, optimize=True)
 
 
+def json_only():
+    for r in (regions := enc.regions()):
+        for b, a in combinations([y["year"] for y in r["years"]], 2):
+            path = OUT / r["id"] / f"{b}-{a}.json"
+            if not path.parent.is_dir():
+                raise SystemExit(f"{path.parent} is missing: run the full export.")
+            path.write_bytes(enc.analyse_json(r["id"], b, a))
+            print(r["id"], b, a, flush=True)
+    meta = {"regions": regions, "legend": tiles.legend(), "method": enc.method()}
+    (OUT / "regions.json").write_text(json.dumps(meta), encoding="utf-8")
+    print("Done (analyses only)")
+
+
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
@@ -92,4 +106,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    json_only() if "--json-only" in sys.argv else main()

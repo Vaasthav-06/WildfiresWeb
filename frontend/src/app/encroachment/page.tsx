@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useEncroachmentAnalysis, useEncroachmentRegions } from "@/hooks/useEncroachment";
 import Toolbar from "@/components/encroachment/Toolbar";
@@ -36,7 +36,7 @@ function SwipeHandle({ value, onChange, before, after }: { value: number; onChan
         onKeyDown={(e) => { if (e.key === "ArrowLeft") onChange(Math.max(0.03, value - 0.03)); if (e.key === "ArrowRight") onChange(Math.min(0.97, value + 0.03)); }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.clientX); }}
-        className="pointer-events-auto absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none select-none items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-800 shadow-lg ring-1 ring-slate-300"
+        className="pointer-events-auto absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none select-none items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-800 shadow-lg ring-1 ring-slate-300"
       >
         <span>◀ {before}</span><span className="text-slate-300">|</span><span>{after} ▶</span>
       </div>
@@ -75,6 +75,13 @@ export default function EncroachmentPage() {
   const focusPatch = useCallback((id: string) => { setSelectedId(id); setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 })); }, []);
   // Pixel values need the satellite images, which are not online: a map click only closes the card.
   const clickMap = useCallback(() => setSelectedId(null), []);
+  const cardOpen = selected !== null;
+  useEffect(() => {
+    if (!cardOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelectedId(null); };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [cardOpen]);
 
   const swipeAllowed = overlay.kind === "index" || overlay.kind === "landcover";
   const swipeShown = swipe !== null && swipeAllowed;
@@ -124,7 +131,7 @@ export default function EncroachmentPage() {
           />
         </div>
         <div className="flex min-h-0 flex-1 flex-col items-start gap-2 sm:flex-row sm:justify-between">
-          <div className="order-2 flex min-h-0 max-h-full max-w-full sm:order-1">
+          <div className="order-2 flex min-h-11 max-h-full max-w-full sm:order-1 sm:min-h-0">
             <ResultsPanel
               regionId={region?.id ?? null}
               analysis={a}
@@ -139,7 +146,8 @@ export default function EncroachmentPage() {
               onSelect={focusPatch}
             />
           </div>
-          <div className="order-1 sm:order-2">
+          {/* The bottom gap keeps the zoom buttons free. */}
+          <div className="order-1 flex min-h-11 sm:order-2 sm:min-h-0 sm:max-h-[calc(100%-5.25rem)]">
             <LayerPanel
               overlay={overlay}
               onOverlay={setOverlay}
@@ -159,7 +167,7 @@ export default function EncroachmentPage() {
       </div>
 
       {selected && before !== null && after !== null && (
-        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center sm:inset-x-auto sm:right-20">
+        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center sm:inset-x-auto sm:right-20 lg:right-[18rem]">
           <PatchCard p={selected} before={before} after={after} onClose={() => setSelectedId(null)} />
         </div>
       )}

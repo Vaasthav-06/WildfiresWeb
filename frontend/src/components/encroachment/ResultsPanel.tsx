@@ -7,8 +7,13 @@ import EnglishNote from "@/components/ui/english-note";
 import {
   ha, type Analysis, type ChangeKey, type Filters, type Patch,
 } from "@/lib/encroachment";
+import { notForestBefore } from "./InfoCard";
 
 type Tab = "summary" | "patches" | "method";
+
+/** Fields that older result files do not have. */
+type Extra = { warning?: string | null };
+type OtherLoss = { other_loss_inside_ha?: number; other_loss_ring_ha?: number };
 
 interface Props {
   regionId: string | null;
@@ -70,7 +75,8 @@ function downloadCsv(a: Analysis, region: string) {
 
 function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: string; filters: Filters; onFilters: (f: Filters) => void }) {
   const { tx } = useLang();
-  const s = a.summary;
+  const s: Analysis["summary"] & OtherLoss = a.summary;
+  const warning = (a as Analysis & Extra).warning;
   const forestRow = a.transitions_ha[0] ?? [];
   const forestTo = a.land_cover_classes.map((c, i) => ({ c, v: forestRow[i] ?? 0 })).filter((x, i) => i !== 0 && x.v >= 1).sort((x, y) => y.v - x.v);
   const lcMax = Math.max(1, ...a.land_cover.flatMap((l) => [l.before_ha, l.after_ha]));
@@ -80,6 +86,11 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
 
   return (
     <div className="space-y-4">
+      {warning && (
+        <p role="note" className="flex gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-800">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}
+        </p>
+      )}
       {partial.length > 0 && (
         <p className="flex gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-800">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -91,6 +102,12 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
         <Kpi label="Loss patches inside" value={s.loss_patches_inside.toLocaleString("en-IN")} sub={`${s.high_confidence_patches.toLocaleString("en-IN")} high confidence (all zones)`} />
         <Kpi label="Forest cover" value={ha(s.forest_after_ha)} sub={`${s.forest_after_ha >= s.forest_before_ha ? "+" : "−"}${ha(Math.abs(s.forest_after_ha - s.forest_before_ha))} since ${a.before.year}`} />
         <Kpi label={`Loss in ${a.method.ring_m / 1000} km ring`} value={ha(s.loss_ring_ha)} sub={`${s.loss_patches_ring.toLocaleString("en-IN")} patches outside the boundary`} />
+        {s.other_loss_inside_ha !== undefined && (
+          <div className="col-span-2">
+            <Kpi label="Other loss inside" value={ha(s.other_loss_inside_ha)}
+              sub={`New built-up area or burn scars on land that was not forest in ${a.before.year}${s.other_loss_ring_ha !== undefined ? `; ${ha(s.other_loss_ring_ha)} more in the ring` : ""}. Not counted as forest loss.`} />
+          </div>
+        )}
       </div>
 
       <section>
@@ -98,10 +115,10 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
         <table className="w-full text-[12px] tabular-nums">
           <thead>
             <tr className="text-left text-[10.5px] uppercase tracking-wide text-slate-500">
-              <th className="py-1 font-semibold">Type</th>
-              <th className="py-1 pl-2 text-right font-semibold">Inside ha</th>
-              <th className="py-1 pl-2 text-right font-semibold">Ring ha</th>
-              <th className="py-1 pl-2 text-right font-semibold">Patches</th>
+              <th className="py-1 font-semibold">{tx("Type")}</th>
+              <th className="py-1 pl-2 text-right font-semibold">{tx("Inside ha")}</th>
+              <th className="py-1 pl-2 text-right font-semibold">{tx("Ring ha")}</th>
+              <th className="py-1 pl-2 text-right font-semibold">{tx("Patches")}</th>
             </tr>
           </thead>
           <tbody>
@@ -113,7 +130,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
                     <span className="flex items-center gap-2">
                       <input type="checkbox" readOnly checked={on} className="h-3.5 w-3.5 accent-slate-700" aria-label={`Show ${c.label}`} />
                       <span className="h-2.5 w-2.5 rounded-sm" style={{ background: c.color }} />
-                      <span className="text-slate-700">{c.label}</span>
+                      <span className="text-slate-700">{tx(c.label)}</span>
                     </span>
                   </td>
                   <td className="py-1.5 pl-2 text-right text-slate-700">{c.pixel_area_inside_ha.toLocaleString("en-IN", { maximumFractionDigits: 1 })}</td>
@@ -124,7 +141,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
             })}
           </tbody>
         </table>
-        <p className="mt-1 text-[11px] leading-snug text-slate-400">Areas count every changed pixel; patches are groups of at least {a.method.min_patch_ha} ha.</p>
+        <p className="mt-1 text-[11px] leading-snug text-slate-400">Areas count every changed pixel; patches are groups of at least {a.method.min_patch_ha} ha.{s.other_loss_inside_ha !== undefined && " Built-up and burn rows also include land that was not forest."}</p>
       </section>
 
       <section>
@@ -133,7 +150,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
           {a.land_cover.filter((l) => l.before_ha + l.after_ha > 0).map((l) => (
             <div key={l.class} className="text-[11.5px]">
               <div className="flex justify-between text-slate-600">
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: l.color }} />{l.class}</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: l.color }} />{tx(l.class)}</span>
                 <span className="tabular-nums">{ha(l.before_ha)} → <b className="text-slate-800">{ha(l.after_ha)}</b></span>
               </div>
               <div className="mt-0.5 space-y-px">
@@ -177,6 +194,7 @@ function Summary({ a, regionId, filters, onFilters }: { a: Analysis; regionId: s
 function PatchList({ a, filters, onFilters, visible, selectedId, onSelect }: {
   a: Analysis; filters: Filters; onFilters: (f: Filters) => void; visible: Patch[]; selectedId: string | null; onSelect: (id: string) => void;
 }) {
+  const { tx } = useLang();
   const [limit, setLimit] = useState(100);
   const total = a.features.features.length;
   const sel = "rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] text-slate-700";
@@ -206,8 +224,8 @@ function PatchList({ a, filters, onFilters, visible, selectedId, onSelect }: {
             <button onClick={() => onSelect(p.id)} className={`flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-slate-50 ${p.id === selectedId ? "bg-emerald-50" : ""}`}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] font-semibold text-slate-800">{p.label}</span>
-                <span className="block text-[11px] text-slate-500">{p.id} · {p.zone === "inside" ? "inside" : "ring"} · NDVI {p.ndvi_before.toFixed(2)} → {p.ndvi_after.toFixed(2)}</span>
+                <span className="block truncate text-[12.5px] font-semibold text-slate-800">{tx(p.label)}</span>
+                <span className="block text-[11px] text-slate-500">{p.id} · {p.zone === "inside" ? "inside" : "ring"}{notForestBefore(p) && " · not forest before"} · NDVI {p.ndvi_before.toFixed(2)} → {p.ndvi_after.toFixed(2)}</span>
               </span>
               <span className="text-right">
                 <span className="block text-[12.5px] font-semibold tabular-nums text-slate-800">{p.area_ha.toFixed(1)} ha</span>
@@ -241,6 +259,9 @@ function MethodTab({ a }: { a: Analysis }) {
         <b className="text-slate-800">Change rules</b> (only inside the boundary and a {m.ring_m / 1000} km ring):
         <ul className="mt-0.5 list-disc pl-4">{m.change_rules.map((t) => <li key={t}>{t}</li>)}</ul>
       </div>
+      {(a.summary as OtherLoss).other_loss_inside_ha !== undefined && (
+        <p><b className="text-slate-800">Forest loss.</b> Counts only ground that was forest in the earlier year. New built-up area and burn scars on other land are listed as other loss.</p>
+      )}
       <p><b className="text-slate-800">Confidence.</b> {m.signal_agreement}</p>
       <p className="flex gap-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-800"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{m.limits}</p>
     </div>

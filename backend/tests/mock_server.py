@@ -57,7 +57,7 @@ def _firms(source: str) -> str:
 
 def _weather(query: dict) -> object:
     n = len(str(query["latitude"]).split(","))
-    one = {"current": {"temperature_2m": 30.0, "relative_humidity_2m": 35.0, "wind_speed_10m": 3.0}}
+    one = {"hourly": {"time": [query["start_hour"]], "temperature_2m": [30.0], "relative_humidity_2m": [35.0], "wind_speed_10m": [3.0]}}
     return one if n == 1 else [one] * n
 
 
@@ -137,6 +137,7 @@ def main() -> None:
     requests.sessions.Session.request = fake_request
 
     from backend.services import satellite_provider
+    satellite_provider.budget._path = None  # test measurements must not count against the real allowance
     satellite_provider._CACHE_DIR = Path(tempfile.mkdtemp(prefix="wf_mock_"))  # never mix test values into the real cache
     from backend.routers import heatmap
     heatmap._CACHE_FILE = satellite_provider._CACHE_DIR / "heatmap.json"

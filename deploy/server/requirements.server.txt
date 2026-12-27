@@ -16,9 +16,12 @@ xgboost==2.1.2
 shapely==2.1.2
 rasterio==1.5.1
 mercantile==1.2.1
-pillow==12.3.0
+pillow==13.0.0
 requests==2.34.2
 psycopg2-binary==2.9.12
 python-jose[cryptography]==3.5.0
 bcrypt==4.0.1
 fpdf2==2.8.8
+uharfbuzz==0.57.0
+urllib3==2.8.0
+certifi==2026.10.18

@@ -17,15 +17,26 @@ export const HINDI: Record<string, string> = {
 
   // Fire risk map
   "Fire risk": "अग्नि जोखिम", "Satellite": "उपग्रह", "Strength": "तीव्रता", "Click for details": "विवरण के लिए क्लिक करें",
-  "Live check at this spot": "इस स्थान की लाइव जाँच", "Point Analysis": "बिंदु विश्लेषण", "Fire risk score": "अग्नि जोखिम स्कोर",
+  "Check this exact spot": "इस सटीक स्थान की जाँच", "Point Analysis": "बिंदु विश्लेषण", "Fire risk score": "अग्नि जोखिम स्कोर",
   "Water Body Detected": "यहाँ जल क्षेत्र है", "Fire predictions are disabled for coordinates located over water.": "जल क्षेत्र के लिए अग्नि अनुमान नहीं दिया जाता।",
   "Temperature": "तापमान", "Humidity": "आर्द्रता", "Wind": "हवा", "Wind speed": "हवा की गति",
   "Could not load the fire risk map. Check that the server is running.": "अग्नि जोखिम मानचित्र लोड नहीं हो सका। कृपया थोड़ी देर बाद प्रयास करें।",
-  "The fire risk map is being built from live weather. This takes a few minutes.": "लाइव मौसम से अग्नि जोखिम मानचित्र बन रहा है। इसमें कुछ मिनट लगते हैं।",
-  "The fire risk map is not available: no live weather right now.": "अग्नि जोखिम मानचित्र उपलब्ध नहीं है: अभी लाइव मौसम नहीं मिल रहा।",
+  "The fire risk map is being built from the weather data. This takes a few minutes.": "मौसम से अग्नि जोखिम मानचित्र बन रहा है। इसमें कुछ मिनट लगते हैं।",
+  "The fire risk map is not available: no weather data right now.": "अग्नि जोखिम मानचित्र उपलब्ध नहीं है: अभी मौसम नहीं मिल रहा।",
 
   // Reserve Risk Analysis
-  "Reserve Risk Analysis": "रिजर्व जोखिम विश्लेषण", "Model fire risk, live weather and map layers per reserve": "हर रिजर्व का मॉडल अग्नि जोखिम, लाइव मौसम और मानचित्र परतें",
+  "NO CLEAR CHANGE": "कोई स्पष्ट बदलाव नहीं", "CRITICAL": "बहुत बड़ा बदलाव", "SIGNIFICANT": "बड़ा बदलाव", "MODERATE": "स्पष्ट बदलाव", "MINOR": "छोटा बदलाव",
+  "The Copernicus satellite service cannot be reached right now. Please try again in a few minutes.": "कोपरनिकस उपग्रह सेवा से अभी संपर्क नहीं हो पा रहा है। कृपया कुछ मिनट बाद फिर कोशिश करें।",
+  "The report could not be made. Please try again.": "रिपोर्ट नहीं बन सकी। कृपया फिर कोशिश करें।", "The report took too long. Please try again.": "रिपोर्ट में बहुत समय लगा। कृपया फिर कोशिश करें।",
+  "The report cannot be made right now: the database cannot be reached.": "रिपोर्ट अभी नहीं बन सकती: डेटाबेस से संपर्क नहीं हो पा रहा है।",
+  "Outside the mapped area": "मानचित्र क्षेत्र से बाहर", "The model covers mainland India only. Pick a point inside the outline.": "मॉडल केवल मुख्य भूमि भारत के लिए है। सीमा के अंदर कोई बिंदु चुनें।", "Highest": "सर्वाधिक",
+  "Forest degradation": "वन क्षरण", "Forest cleared": "वन कटाई", "Forest to farmland": "वन से कृषि भूमि", "New built-up area": "नया निर्मित क्षेत्र", "Burn scar": "जला हुआ क्षेत्र", "Vegetation regrowth": "वनस्पति की वापसी",
+  "Water-level change": "जल स्तर परिवर्तन", "Forest": "वन", "Agriculture": "कृषि", "Settlement/construction": "बस्ती/निर्माण", "Built-up": "निर्मित", "Bare soil": "खाली मिट्टी",
+  "Water": "जल", "Other vegetation": "अन्य वनस्पति", "Inside ha": "अंदर (हे.)", "Ring ha": "घेरा (हे.)", "Loss in 1 km ring": "1 किमी घेरे में हानि", "Other loss inside": "अंदर अन्य हानि",
+  "24 h": "24 घंटे", "2 days": "2 दिन", "3 days": "3 दिन", "5 days": "5 दिन", "Within 5 km outside": "बाहर 5 किमी के भीतर", "Past fires in": "पिछली आग, वर्ष",
+  "All years": "सभी वर्ष", "Could not load past fires": "पिछली आग लोड नहीं हो सकी", "Too few fires inside to show a season": "मौसम दिखाने के लिए अंदर बहुत कम आग", "in the last 24 h": "पिछले 24 घंटों में",
+  "This page does not exist": "यह पेज मौजूद नहीं है", "Check the address, or use the menu above.": "पता जाँचें या ऊपर का मेनू इस्तेमाल करें।", "Go to the Fire Risk Map": "अग्नि जोखिम मानचित्र पर जाएँ", "Back to top": "ऊपर जाएँ",
+  "Reserve Risk Analysis": "रिजर्व जोखिम विश्लेषण", "Model fire risk, weather and map layers per reserve": "हर रिजर्व का मॉडल अग्नि जोखिम, मौसम और मानचित्र परतें",
   "Monitored areas": "निगरानी क्षेत्र", "Map layers": "मानचित्र परतें", "Alerts": "अलर्ट", "Analysis": "विश्लेषण",
   "All on": "सभी चालू", "All off": "सभी बंद", "Reserve outlines": "रिजर्व की सीमाएँ", "Tiger reserve area": "बाघ अभयारण्य क्षेत्र",
   "Rivers & lakes": "नदियाँ और झीलें", "Roads": "सड़कें", "Villages & places": "गाँव और स्थान", "Fires inside reserves (24 h)": "रिजर्व के अंदर आग (24 घंटे)",
@@ -33,7 +44,7 @@ export const HINDI: Record<string, string> = {
   "Status of each area": "हर क्षेत्र की स्थिति", "Fires seen by satellite": "उपग्रह द्वारा देखी गई आग", "How it works": "यह कैसे काम करता है",
   "No fires seen": "कोई आग नहीं दिखी", "Fire data is not available": "आग का डेटा उपलब्ध नहीं है", "Loading alerts...": "अलर्ट लोड हो रहे हैं...",
   "Clear now": "अभी साफ़", "Watch": "सतर्क", "Active": "सक्रिय", "Unknown": "अज्ञात",
-  "Weather now": "अभी का मौसम", "Weather conditions explained": "मौसम की स्थिति का अर्थ", "In words": "शब्दों में", "Model": "मॉडल", "Updated": "अपडेट",
+  "Weather used": "उपयोग किया गया मौसम", "Weather conditions explained": "मौसम की स्थिति का अर्थ", "In words": "शब्दों में", "Model": "मॉडल", "Updated": "अपडेट",
   "Overview": "अवलोकन", "Peak fire months": "अधिक आग वाले महीने", "Scored point": "जाँचा गया बिंदु",
   "Could not load the analysis": "विश्लेषण लोड नहीं हो सका", "High": "उच्च", "Nominal": "सामान्य", "Low": "कम", "Moderate": "मध्यम",
   "Click any point on the map to score that spot.": "किसी भी स्थान का स्कोर देखने के लिए मानचित्र पर क्लिक करें।",
@@ -65,7 +76,7 @@ export const HINDI: Record<string, string> = {
   "Could not load the monitored areas.": "निगरानी क्षेत्र लोड नहीं हो सके।", "Change": "परिवर्तन", "Green cover": "हरा आवरण", "Yearly values": "वार्षिक मान", "Year": "वर्ष",
   "Clear pixels": "साफ़ पिक्सेल", "Check in Copernicus Browser": "Copernicus Browser में जाँचें", "PDF for this area": "इस क्षेत्र की PDF", "How this is measured": "यह कैसे मापा जाता है",
   "Measuring Sentinel-2 images…": "Sentinel-2 चित्र मापे जा रहे हैं…",
-  "Drag on the map to draw a rectangle (1–10,000 km²). Press Esc to cancel.": "आयत बनाने के लिए मानचित्र पर खींचें (1–10,000 किमी²)। रद्द करने के लिए Esc दबाएँ।",
+  "Drag on the map to draw a rectangle (1–10,000 km²).": "आयत बनाने के लिए मानचित्र पर खींचें (1–10,000 किमी²)।", "Press Esc to cancel.": "रद्द करने के लिए Esc दबाएँ।",
 
   // Land Cover Change
   "Land Cover Change": "भूमि आवरण परिवर्तन", "Results": "परिणाम", "Patches": "टुकड़े", "Method": "विधि", "Forest loss inside": "अंदर वन हानि", "Loss patches inside": "अंदर हानि के टुकड़े",

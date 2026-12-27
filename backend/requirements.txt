@@ -14,6 +14,7 @@ python-jose[cryptography]>=3.3
 bcrypt>=4.0,<4.1
 python-multipart>=0.0.12
 fpdf2>=2.7
+uharfbuzz>=0.40  # joins Hindi letters correctly in the PDF reports
 rasterio>=1.3
 # Optional GPU acceleration (NVIDIA GPU required):
 #   cuml-cu12  — GPU Random Forest (RAPIDS)

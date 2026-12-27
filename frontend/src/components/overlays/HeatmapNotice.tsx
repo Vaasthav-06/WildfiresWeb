@@ -14,9 +14,9 @@ export default function HeatmapNotice() {
   let busy = false;
   if (isLoading) { message = t("dashboard", "loading"); busy = true; }
   else if (isError && !data) message = tx("Could not load the fire risk map. Check that the server is running.");
-  else if (data?.source === "pending") { message = tx("The fire risk map is being built from live weather. This takes a few minutes."); busy = true; }
+  else if (data?.source === "pending") { message = tx("The fire risk map is being built from the weather data. This takes a few minutes."); busy = true; }
   else if (data?.expired_at) message = `The last fire risk map (${fmtIST(data.expired_at)}) is too old to show as today's risk. A new one will appear by itself.`;
-  else if (data?.source === "unavailable") message = tx("The fire risk map is not available: no live weather right now.");
+  else if (data?.source === "unavailable") message = tx("The fire risk map is not available: no weather data right now.");
   else if (data?.missing_points) message = `${data.missing_points} ${t("dashboard", "missing")}`;
 
   if (!message) return null;

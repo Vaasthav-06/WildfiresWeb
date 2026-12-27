@@ -10,6 +10,8 @@ export interface HeatPoint { lat: number; lon: number; risk: number }
 export interface HeatmapResponse {
   points: HeatPoint[];
   generated_at: string;
+  /** Hour of the weather used (12:00 UTC the day before). Empty for maps made by the older method. */
+  weather_time?: string | null;
   source: "model" | "pending" | "unavailable";
   missing_points: number;
   /** Set when the last heatmap is too old to be shown as today's risk. */

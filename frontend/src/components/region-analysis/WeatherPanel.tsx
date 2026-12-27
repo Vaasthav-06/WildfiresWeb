@@ -2,6 +2,7 @@
 
 import { CloudSun, Droplets, Gauge, Thermometer, Waves, Wind } from "lucide-react";
 import { useLang } from "@/components/auth/LanguageProvider";
+import { fmtIST } from "@/lib/geofence";
 import type { RegionAnalysisResponse } from "@/lib/regionTypes";
 import { DarkCard } from "./DarkCard";
 
@@ -18,7 +19,7 @@ const LINK = "underline decoration-slate-500 underline-offset-2 hover:text-slate
 export default function WeatherPanel({ weather }: { weather: RegionAnalysisResponse["weather"] }) {
   const { tx } = useLang();
   return (
-    <DarkCard title={tx("Weather now")} icon={CloudSun}>
+    <DarkCard title={tx("Weather used")} icon={CloudSun}>
       <dl className="grid grid-cols-3 gap-2">
         {ITEMS.map(({ key, label, unit, icon: Icon, color }) => (
           <div key={key} className="rounded-lg bg-slate-900/60 px-2.5 py-2">
@@ -30,7 +31,8 @@ export default function WeatherPanel({ weather }: { weather: RegionAnalysisRespo
         ))}
       </dl>
       <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
-        Live readings: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className={LINK}>Open-Meteo</a>{" "}
+        {weather.time && <><b className="font-semibold text-slate-300">{fmtIST(weather.time)}</b>, the hour of the day the model was trained on. </>}
+        Source: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className={LINK}>Open-Meteo</a>{" "}
         (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className={LINK}>CC BY 4.0</a>).
         VPD (how dry the air is) and SVP are calculated from them.
       </p>

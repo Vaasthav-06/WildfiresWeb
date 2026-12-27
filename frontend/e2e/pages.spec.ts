@@ -34,11 +34,29 @@ test("menu: every link opens its page and is marked as current; back and forward
   expect(problems).toEqual([]);
 });
 
-test("old addresses still lead to the reserve page", async ({ page }) => {
-  for (const old of ["/region-analysis", "/geo-fencing"]) {
+test("old addresses still lead to the right page", async ({ page }) => {
+  for (const [old, now] of [["/region-analysis", /forest-ops$/], ["/geo-fencing", /gis-portal$/], ["/gis", /gis-portal$/]] as const) {
     await page.goto(old);
-    await expect(page).toHaveURL(/forest-ops$/);
+    await expect(page).toHaveURL(now);
   }
+});
+
+test("every page has its own title; an unknown address gives a helpful page", async ({ page }) => {
+  await page.goto("/research");
+  await expect(page).toHaveTitle("Research Paper · Wildfires India");
+  await page.goto("/model-explanation");
+  await expect(page).toHaveTitle("Model Metrics · Wildfires India");
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("link", { name: "Go to the Fire Risk Map" })).toBeVisible();
+});
+
+test("model metrics: the bars can be seen on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/model-explanation");
+  await page.getByRole("button", { name: "What drives the model" }).click();
+  const bar = page.locator("span.relative.h-5").first();
+  await expect(bar).toBeVisible();
+  expect((await bar.boundingBox())!.width).toBeGreaterThan(120);
 });
 
 test("Hindi: titles change on every page and the choice is remembered", async ({ page }) => {

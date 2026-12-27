@@ -152,3 +152,25 @@ NASA FIRMS answered (4 feeds); 962 fires in India in 24 h on both pages. Open-Me
 
 ### Not tested
 A real certificate and domain, the institute's network and server, other browsers and real phones, a real Copernicus measurement, sending any of this to Vercel or Render, the image with the chatbot (`INSTALL_RAG=1`), and the Hindi wording (needs a Hindi reader).
+
+## 9. Page-by-page check of data and functions (27 Dec 2026)
+
+### Data against its source
+| Page | Check | Result |
+|---|---|---|
+| Fire Risk Map | Model file on the paper's 2024-2025 test | ROC-AUC 0.8190, same as the paper |
+| Fire Risk Map | Four days of NASA fires, 226 fire cells, three weather hours | 0.699 with 5:30 PM the day before (now used), 0.674 with 12:30 PM, 0.586 with 6:30 AM |
+| Reserve Fire Alerts | All fires in mainland India, 24 h (970) and 5 days (8,488), against NASA's files | equal |
+| NDVI Trend | 12 of 28 yearly values measured again | equal |
+| Land Cover Change | One result per reserve computed again; classifiers fitted again on the ESA WorldCover samples | equal |
+| Reserve facts | Fires, elevation, areas | fires corrected: Corbett 1,005, Jyotikuchi 560 (non-vegetation heat spots removed) |
+| Model Metrics, Research Paper | Rebuilt from the result files; compared with the final paper | equal; Kukrail figures replaced by those of the final paper |
+
+### Automated checks on the final code
+84 backend tests and 50 browser tests pass; type check clean; `npm audit --omit=dev`: 0 (was 41); lint: 22 errors, all in older files.
+
+### Load (stand-in services, shared computer, before the last limit fixes)
+5 / 10 / 25 / 50 users: slowest p95 54 / 51 / 293 / 427 ms, 0 errors. No memory leak in 6 rounds through all pages.
+
+### Not tested
+A new real Copernicus comparison, real phones, other browsers, the new GitHub job on GitHub, the rebuilt Docker images with the updated packages, database pages under load.

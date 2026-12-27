@@ -26,6 +26,9 @@ interface Props {
 }
 
 const LABEL_ZOOM = 12;
+const FIRE_TOLERANCE = 4; // extra pixels around a fire dot that still count as the dot
+const PAST_RADIUS = 3;
+const liveRadius = (d: Detection) => 5 + Math.min(6, Math.sqrt(d.frp_mw ?? 0));
 const OSM_POINT: Record<"village" | "office" | "place", string> = { village: "#7C3AED", office: "#2563EB", place: "#DB2777" };
 
 function selPoint(s: Selection | null): [number, number] | null {
@@ -63,6 +66,8 @@ export default function GisMap(props: Props) {
     for (const [name, z] of [["ring", 380], ["fences", 390], ["osmLines", 400], ["osmPoints", 610], ["fires", 620], ["sel", 630]] as const) {
       map.createPane(name).style.zIndex = String(z);
     }
+    // One canvas covers the whole map, so it lets the mouse through; fireAt() finds the dot under the pointer instead.
+    map.getPane("fires")!.style.pointerEvents = "none";
     fireRenderer.current = L.canvas({ pane: "fires", padding: 0.3 });
     const labels = () => el.current?.classList.toggle("gis-labels", map.getZoom() >= LABEL_ZOOM);
     map.on("zoomend", labels);
@@ -73,9 +78,60 @@ export default function GisMap(props: Props) {
       raf = requestAnimationFrame(() => { if (coordEl.current) coordEl.current.textContent = fmtCoord(e.latlng.lat, e.latlng.lng); });
     });
     map.on("click", (e: L.LeafletMouseEvent) => cb.current.onSelect({ kind: "point", lat: e.latlng.lat, lon: e.latlng.lng }));
+
+    // Fire dots: checked before the layers below them, so a dot wins over the park or village under it.
+    const box = el.current;
+    const onMap = (e: MouseEvent) => e.target === box || map.getPane("mapPane")!.contains(e.target as Node); // not the zoom buttons
+    const fireAt = (e: MouseEvent): Selection | null => {
+      const at = map.mouseEventToContainerPoint(e);
+      const { live, past, layers, regionId } = cb.current;
+      let best: Selection | null = null;
+      let bestDist = Infinity;
+      const near = (lat: number, lon: number, r: number) => {
+        const dist = at.distanceTo(map.latLngToContainerPoint([lat, lon]));
+        if (dist > r + FIRE_TOLERANCE || dist >= bestDist) return false;
+        bestDist = dist;
+        return true;
+      };
+      if (layers.live) for (const d of live) if (near(d.lat, d.lon, liveRadius(d))) best = { kind: "fire", d };
+      if (!best && layers.past) for (const p of past) if (near(p[0], p[1], PAST_RADIUS)) best = { kind: "past", p, region: regionId };
+      return best;
+    };
+    const tip = L.tooltip({ className: "gis-tip gis-fire-tip", direction: "top" });
+    let hoverRaf = 0;
+    const showFire = (s: Selection | null) => {
+      box.classList.toggle("gis-on-fire", s !== null);
+      if (s?.kind !== "fire") { tip.remove(); return; }
+      const d = s.d;
+      tip.options.offset = L.point(0, -liveRadius(d));
+      tip.setContent(`<b>Fire ${escapeHtml(d.id)}</b><br>${d.status === "inside" ? "Inside fence" : `${escapeHtml(d.distance_km)} km outside`}`)
+        .setLatLng([d.lat, d.lon]);
+      if (!map.hasLayer(tip)) tip.addTo(map);
+    };
+    const onFireMove = (e: MouseEvent) => {
+      cancelAnimationFrame(hoverRaf);
+      hoverRaf = requestAnimationFrame(() => showFire(e.buttons === 0 && onMap(e) ? fireAt(e) : null));
+    };
+    const onFireLeave = () => { cancelAnimationFrame(hoverRaf); showFire(null); };
+    const onFireClick = (e: MouseEvent) => {
+      const dragged = (map.dragging as unknown as { moved: () => boolean }).moved();
+      const s = !dragged && onMap(e) ? fireAt(e) : null;
+      if (!s) return;
+      e.stopPropagation();
+      onFireLeave(); // the card replaces the small tooltip
+      cb.current.onSelect(s);
+    };
+    box.addEventListener("mousemove", onFireMove);
+    box.addEventListener("mouseleave", onFireLeave);
+    box.addEventListener("click", onFireClick, true);
+
     mapRef.current = map;
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(hoverRaf);
+      box.removeEventListener("mousemove", onFireMove);
+      box.removeEventListener("mouseleave", onFireLeave);
+      box.removeEventListener("click", onFireClick, true);
       // Remove vector layers while their canvas still exists; otherwise Leaflet schedules a redraw
       // on a destroyed canvas during map.remove() ("Cannot read properties of undefined (clearRect)").
       map.stop(); // end any fly-to animation first
@@ -202,11 +258,9 @@ export default function GisMap(props: Props) {
     const group = L.layerGroup();
     const renderer = fireRenderer.current!;
     for (const p of past) {
-      const m = L.circleMarker([p[0], p[1]], {
-        renderer, radius: 3, stroke: false, fillColor: p[6] === "i" ? "#FB923C" : "#FCD34D", fillOpacity: 0.75,
-      });
-      m.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stopPropagation(e); cb.current.onSelect({ kind: "past", p, region: cb.current.regionId }); });
-      m.addTo(group);
+      L.circleMarker([p[0], p[1]], {
+        renderer, interactive: false, radius: PAST_RADIUS, stroke: false, fillColor: p[6] === "i" ? "#FB923C" : "#FCD34D", fillOpacity: 0.75,
+      }).addTo(group);
     }
     setGroup("past", group);
      
@@ -218,13 +272,9 @@ export default function GisMap(props: Props) {
     const group = L.layerGroup();
     const renderer = fireRenderer.current!;
     for (const d of live) {
-      const r = 5 + Math.min(6, Math.sqrt(d.frp_mw ?? 0));
-      const m = L.circleMarker([d.lat, d.lon], {
-        renderer, radius: r, color: "#fff", weight: 1.5, fillColor: d.status === "inside" ? "#DC2626" : "#F59E0B", fillOpacity: 0.95,
-      });
-      m.bindTooltip(`<b>Fire ${escapeHtml(d.id)}</b><br>${d.status === "inside" ? "Inside fence" : `${escapeHtml(d.distance_km)} km outside`}`, { className: "gis-tip", direction: "top", offset: [0, -r] });
-      m.on("click", (e: L.LeafletMouseEvent) => { L.DomEvent.stopPropagation(e); cb.current.onSelect({ kind: "fire", d }); });
-      m.addTo(group);
+      L.circleMarker([d.lat, d.lon], {
+        renderer, interactive: false, radius: liveRadius(d), color: "#fff", weight: 1.5, fillColor: d.status === "inside" ? "#DC2626" : "#F59E0B", fillOpacity: 0.95,
+      }).addTo(group);
     }
     setGroup("live", group);
      

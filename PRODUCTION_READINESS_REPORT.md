@@ -20,6 +20,9 @@ Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEME
 
 **Known limits:** one backend process; the heatmap depends on a personal GitHub repository and is hidden when older than 12 h; the chatbot and place search are switched off and on no page; long explanations are in English only; no uptime monitor yet.
 
+### Added later on 27 Dec 2026: page-by-page check
+Every number of the 8 pages was traced to its source (`TEST_REPORT.md` section 9). Main corrections: the risk model now gets the weather hour and vegetation month it was trained on; "forest loss" counts only former forest; the hidden page with invented zones is closed; limits for Copernicus and Open-Meteo hold for the whole server. **The live site keeps the old behaviour until this code is on `main`;** afterwards start the `heatmap` job once by hand on GitHub.
+
 ## 1. Verdict
 | Target | Decision |
 |---|---|

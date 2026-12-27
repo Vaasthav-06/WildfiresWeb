@@ -21,6 +21,8 @@ export interface RegionAnalysisResponse {
     wind: number;
     vpd: number;
     svp: number;
+    /** Hour of the readings: 12:00 UTC the day before, the hour the model was trained on. */
+    time?: string;
   };
   /** Fixed weather rules in plain words. Not the model's own reasoning. */
   feature_importance: Array<{

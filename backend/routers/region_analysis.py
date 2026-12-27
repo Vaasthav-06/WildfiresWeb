@@ -27,7 +27,7 @@ def risk_label(risk_pct: float) -> str:
 
 
 def _weather_notes(temp: float, humidity: float, wind: float, vpd: float) -> list[dict]:
-    """What today's weather means for fire in general, from fixed rules. This is NOT the model's reasoning."""
+    """What this weather means for fire in general, from fixed rules. This is NOT the model's reasoning."""
     def note(name, direction, impact, text):
         return {"feature": name, "direction": direction, "impact": impact, "explanation": text}
 
@@ -49,8 +49,12 @@ def _weather_notes(temp: float, humidity: float, wind: float, vpd: float) -> lis
     return sorted(notes, key=lambda n: order[n["impact"]], reverse=True)
 
 
+def _ist_date(iso: str) -> str:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).strftime("%d %B").lstrip("0")  # 12:00 UTC is the same date in India
+
+
 def _generate_explanation(risk_pct: float, features: dict) -> str:
-    return (f"Live readings: temperature {features['temp']:.0f}°C, humidity {features['humidity']:.0f}%, "
+    return (f"Weather of {_ist_date(features['hour'])}, 5:30 PM in India: temperature {features['temp']:.0f}°C, humidity {features['humidity']:.0f}%, "
             f"wind {features['wind']:.1f} m/s, vapour pressure deficit {features['vpd']:.2f} kPa. "
             f"The model gives a fire risk score of {risk_pct:.1f}% for this point.")
 
@@ -60,14 +64,16 @@ _region_cache = TTLCache(ttl_seconds=300)
 
 @router.get("/region-analysis/{region}")
 def region_analysis(region: str, weather: dict | None = Depends(visitor_weather)):
+    from wildfire_engine.weather.client import model_weather_time
     if region not in SCORE_POINTS:
         raise HTTPException(status_code=404, detail=f"Unknown region: {region}")
-    cached = _region_cache.get(region)
+    key = (region, model_weather_time())
+    cached = _region_cache.get(key)
     if cached is not None:
         return cached
     result = _region_analysis_uncached(region, weather)
     if weather is None:
-        _region_cache.set(region, result)
+        _region_cache.set(key, result)
     return result
 
 
@@ -81,7 +87,7 @@ def _region_analysis_uncached(region: str, weather: dict | None = None):
     try:
         result = predictor.predict(lat, lon, weather)
     except WeatherUnavailable:
-        raise HTTPException(503, "Live weather is unavailable, so no analysis can be made right now.")
+        raise HTTPException(503, "Weather data is unavailable, so no analysis can be made right now.")
     except Exception as e:
         logger.error(f"Prediction failed for {region}: {e}")
         raise HTTPException(503, "The prediction model is unavailable.")
@@ -107,8 +113,8 @@ def _region_analysis_uncached(region: str, weather: dict | None = None):
             "feature_count": len(model_features),
         },
         "weather": {"temperature": temp, "humidity": humidity, "wind": wind_val,
-                    "vpd": features["vpd"], "svp": features["svp"]},
+                    "vpd": features["vpd"], "svp": features["svp"], "time": result["weather_time"]},
         "feature_importance": _weather_notes(temp, humidity, wind_val, features["vpd"]),
-        "explanation": _generate_explanation(risk, features),
+        "explanation": _generate_explanation(risk, features | {"hour": result["weather_time"]}),
         "last_updated": datetime.now(timezone.utc).isoformat(),
     }

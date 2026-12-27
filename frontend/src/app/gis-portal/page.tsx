@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { AlertTriangle, ArrowLeft, Info, Layers } from "lucide-react";
 import { useLang } from "@/components/auth/LanguageProvider";
@@ -30,6 +30,9 @@ function CloseBar({ onClose, className }: { onClose: () => void; className: stri
     </button>
   );
 }
+
+/** Message at the top of the map; on phones it sits below the two buttons. */
+const PILL = "absolute left-1/2 top-3 z-[700] flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1 text-[11.5px] font-medium text-white max-md:top-[60px]";
 
 const NO_FIRES: Detection[] = [];
 const NO_PAST: PastFire[] = [];
@@ -99,6 +102,17 @@ export default function GisPortalPage() {
     if (y !== null) setLayers((l) => (l.past ? l : { ...l, past: true }));
   }, []);
 
+  // Escape closes the card first, then an open panel (phones and tablets).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (selection) setSelection(null);
+      else setPanel("none");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selection]);
+
   const selectedFireId = selection?.kind === "fire" ? selection.d.id : null;
 
   if (fencesQ.isError) {
@@ -141,7 +155,8 @@ export default function GisPortalPage() {
         )}
       </aside>
 
-      <main className="relative min-w-0 flex-1">
+      {/* isolate: the map's zoom buttons and scale stay below the open panels */}
+      <main className="relative isolate min-w-0 flex-1">
         <GisMap
           fences={regions}
           regionId={region?.id ?? regionId}
@@ -174,19 +189,25 @@ export default function GisPortalPage() {
         </div>
 
         {layers.past && pastQ.isFetching && (
-          <div className="absolute left-1/2 top-3 z-[700] -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1 text-[11.5px] font-medium text-white">
+          <div className={`${PILL} bg-slate-900/85 px-3`}>
             {tx("Loading past fires…")}
           </div>
         )}
-        {layers.past && year !== null && !pastQ.isFetching && (
-          <div className="absolute left-1/2 top-3 z-[700] flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900/85 py-1 pl-3 pr-1 text-[11.5px] font-medium text-white">
-            Past fires in {year}: {past.length.toLocaleString("en-IN")}
-            <button onClick={() => setYear(null)} className="rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25">All years</button>
+        {layers.past && pastQ.isError && !pastQ.isFetching && (
+          <div role="alert" className={`${PILL} bg-red-700 pl-3 pr-1`}>
+            {tx("Could not load past fires")}
+            <button onClick={() => pastQ.refetch()} className="rounded-full bg-white/20 px-2 py-0.5 hover:bg-white/30">{tx("Try again")}</button>
+          </div>
+        )}
+        {layers.past && year !== null && pastQ.data && !pastQ.isFetching && (
+          <div className={`${PILL} bg-slate-900/85 pl-3 pr-1`}>
+            {tx("Past fires in")} {year}: {past.length.toLocaleString("en-IN")}
+            <button onClick={() => setYear(null)} className="rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25">{tx("All years")}</button>
           </div>
         )}
 
         {selection && (
-          <div className="absolute bottom-10 left-1/2 z-[750] -translate-x-1/2">
+          <div className="absolute bottom-10 left-1/2 z-[750] -translate-x-1/2 max-sm:bottom-24">
             <FeatureCard selection={selection} onClose={() => setSelection(null)} />
           </div>
         )}
@@ -210,7 +231,7 @@ export default function GisPortalPage() {
             onRefresh={() => firesQ.refetch()}
             selectedId={selectedFireId}
             onPickFire={pickFire}
-            history={historyQ.data}
+            history={historyQ.data} onHistoryRetry={historyQ.isError ? () => historyQ.refetch() : undefined}
             year={year}
             onYear={pickYear}
           />
