@@ -1,7 +1,7 @@
 {
   "source": "experiments/v2_india_corrected/artifacts/results (stats/model_metrics_ci.csv, tables/*.csv) and the revised paper's numbers.tex",
   "built": "2026-12-27",
-  "paper_title": "Retrospective Classification of Satellite-Detected Fire Activity in India: Date-Conditional Sampling, Temporal Validation, and Spatial Generalization",
+  "paper_title": "Classifying Satellite-Detected Fire Activity in India: Effects of Sampling, Time, and Region",
   "test_set": "2024-2025 hold-out, 501,062 rows (250,531 fires, the same number of non-fire cells), verified mainland-India domain",
   "dataset": {
     "rows": "1,833,154",

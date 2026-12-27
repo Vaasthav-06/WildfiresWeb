@@ -139,10 +139,10 @@ export default function ResearchPage() {
             <div className="mb-16 pb-12 border-b-2 border-slate-300">
               <p className="mb-4 font-sans text-[12px] font-bold uppercase tracking-[0.14em] text-blue-600">Research paper · plain-language summary</p>
               <h1 className="text-[38px] font-extrabold leading-[1.2] tracking-tight text-slate-900">
-                Retrospective Classification of Satellite-Detected Fire Activity in India
+                Classifying Satellite-Detected Fire Activity in India
               </h1>
               <p className="mt-3 text-[22px] leading-snug text-slate-600">
-                Date-Conditional Sampling, Temporal Validation, and Spatial Generalization
+                Effects of Sampling, Time, and Region
               </p>
               <p className="mt-6 font-sans text-[14px] text-slate-500">
                 1,833,154 grid-cell-days &middot; mainland India &middot; 2018–2025 &middot; six models &middot; main model: Forward Stack
@@ -158,7 +158,7 @@ export default function ResearchPage() {
             ) : <PaperText content={content} />}
 
             <div className="mt-24 pt-12 border-t-2 border-slate-200 text-center text-[14px] text-slate-400">
-              <p>Summary of the revised paper. All numbers come from the paper&apos;s saved results; see Model Metrics for the full tables.</p>
+              <p>Summary of the submitted paper. All numbers come from the paper&apos;s saved results; see Model Metrics for the full tables.</p>
             </div>
           </div>
         </main>

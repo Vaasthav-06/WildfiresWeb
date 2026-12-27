@@ -45,7 +45,8 @@ def macros() -> dict[str, str]:
 
 
 def paper_title() -> str:
-    tex = (PAPER / "Research_paper_v2_revised.tex").read_text(encoding="utf-8")
+    """Title of the submitted paper (its numbers are those of numbers.tex)."""
+    tex = (PAPER.parent / "jrs_final" / "source" / "manuscript.tex").read_text(encoding="utf-8")
     m = re.search(r"\\title\{(.+?)\}\s*$", tex, re.M)
     return m[1] if m else ""
 
