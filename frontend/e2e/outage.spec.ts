@@ -53,8 +53,6 @@ test("our server down: pages explain it and do not crash", async ({ page }) => {
   await expect(page.getByRole("alert").first()).toContainText("Cannot reach the server");
   await page.goto("/model-explanation");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-  await page.goto("/research");
-  await expect(page.getByRole("heading", { name: "I. ABSTRACT" })).toBeVisible();
   await page.goto("/encroachment");
   await expect(page.getByText("Forest loss inside", { exact: true })).toBeVisible();
   expect(problems).toEqual([]);

@@ -28,9 +28,9 @@ test("menu: every link opens its page and is marked as current; back and forward
     await expect(page.getByRole("navigation").getByRole("link", { name: p.menu })).toHaveAttribute("aria-current", "page");
   }
   await page.goBack();
-  await expect(page).toHaveURL(/model-explanation$/);
+  await expect(page).toHaveURL(/forest-ops$/);
   await page.goForward();
-  await expect(page).toHaveURL(/research$/);
+  await expect(page).toHaveURL(/model-explanation$/);
   expect(problems).toEqual([]);
 });
 
@@ -42,12 +42,18 @@ test("old addresses still lead to the right page", async ({ page }) => {
 });
 
 test("every page has its own title; an unknown address gives a helpful page", async ({ page }) => {
-  await page.goto("/research");
-  await expect(page).toHaveTitle("Research Paper · Wildfires India");
   await page.goto("/model-explanation");
   await expect(page).toHaveTitle("Model Metrics · Wildfires India");
   await page.goto("/no-such-page");
   await expect(page.getByRole("link", { name: "Go to the Fire Risk Map" })).toBeVisible();
+});
+
+test("the unpublished research paper is not on the site", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Research Paper" })).toHaveCount(0);
+  for (const path of ["/research", "/research.md"]) {
+    expect((await page.request.get(path)).status()).toBe(404);
+  }
 });
 
 test("model metrics: the bars can be seen on a phone", async ({ page }) => {
@@ -64,7 +70,7 @@ test("Hindi: titles change on every page and the choice is remembered", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "हिन्दी" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
-  for (const p of PAGES.filter((x) => x.path !== "/research")) {
+  for (const p of PAGES) {
     await page.goto(p.path);
     await expect(page.locator("h1").first()).toHaveText(p.hi);
   }

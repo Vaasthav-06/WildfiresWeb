@@ -19,7 +19,6 @@ export default function Navbar() {
     { href: "/encroachment", label: t("nav", "encroachment") },
     { href: "/forest-ops", label: t("nav", "reserveRisk") },
     { href: "/model-explanation", label: t("nav", "metrics") },
-    { href: "/research", label: t("nav", "research") },
   ];
 
   return (

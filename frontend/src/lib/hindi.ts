@@ -85,9 +85,9 @@ export const HINDI: Record<string, string> = {
   "Show change patches (outlines)": "परिवर्तन के टुकड़े दिखाएँ (सीमाएँ)", "Loading the results…": "परिणाम लोड हो रहे हैं…", "Could not load the reserves.": "रिजर्व लोड नहीं हो सके।", "Could not load": "लोड नहीं हो सका",
   "Opacity": "अपारदर्शिता", "Type": "प्रकार",
 
-  // Model Metrics and Research
+  // Model Metrics
   "Model Metrics": "मॉडल मेट्रिक्स", "Paper results": "शोध पत्र के परिणाम", "Live map model": "लाइव मानचित्र मॉडल", "Extra checks": "अतिरिक्त जाँच", "What drives the model": "मॉडल किससे प्रभावित होता है",
-  "Could not load model information": "मॉडल की जानकारी लोड नहीं हो सकी", "Contents": "विषय सूची", "The paper summary could not be loaded.": "शोध पत्र का सारांश लोड नहीं हो सका।",
+  "Could not load model information": "मॉडल की जानकारी लोड नहीं हो सकी",
 
   // Login and admin
   "Admin Login": "एडमिन लॉगिन", "Email": "ईमेल", "Password": "पासवर्ड", "Sign In": "साइन इन", "Signing in...": "साइन इन हो रहा है...", "Admin Dashboard": "एडमिन डैशबोर्ड",

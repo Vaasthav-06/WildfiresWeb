@@ -10,7 +10,6 @@ export const PAGES = [
   { path: "/encroachment", menu: "Land Cover Change", hi: "भूमि आवरण परिवर्तन" },
   { path: "/forest-ops", menu: "Reserve Risk Analysis", hi: "रिजर्व जोखिम विश्लेषण" },
   { path: "/model-explanation", menu: "Model Metrics", hi: "मॉडल मेट्रिक्स" },
-  { path: "/research", menu: "Research Paper", hi: "शोध पत्र" },
 ] as const;
 
 /** Collects script errors and failed requests of our own site (map tiles from Esri are not counted). */

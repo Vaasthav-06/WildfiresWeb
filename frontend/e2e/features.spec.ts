@@ -186,12 +186,6 @@ test("model metrics: all tabs, and the live model is kept apart from the paper's
   expect(problems).toEqual([]);
 });
 
-test("research: contents list scrolls to the chapter", async ({ page }) => {
-  await page.goto("/research");
-  await page.getByRole("link", { name: "V. RESULTS" }).click();
-  await expect(page.getByRole("heading", { name: "V. RESULTS" })).toBeInViewport();
-});
-
 test("admin: wrong password, sign in, real status, delete asks first, sign out", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/login$/);

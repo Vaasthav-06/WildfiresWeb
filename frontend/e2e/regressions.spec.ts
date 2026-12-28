@@ -60,8 +60,8 @@ test("reserve fire alerts: opening and leaving the page several times gives no e
     await page.goto("/gis-portal");
     await expect(page.locator(".leaflet-container")).toBeVisible();
     await page.waitForTimeout(400);
-    await page.getByRole("navigation").getByRole("link", { name: "Research Paper" }).click();
-    await expect(page).toHaveURL(/research$/);
+    await page.getByRole("navigation").getByRole("link", { name: "Model Metrics" }).click();
+    await expect(page).toHaveURL(/model-explanation$/);
   }
   expect(errors).toEqual([]);
 });
