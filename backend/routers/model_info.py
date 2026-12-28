@@ -22,6 +22,7 @@ def model_info():
 
 
 def _model_info():
+    # The research paper's title and test results (data/v2/model_metrics.json) are not sent until the paper is published.
     from wildfire_engine.config import FEATURE_COLS_DEFAULT, RISK_TIERS, RISK_COLOURS
 
     # Features
@@ -50,16 +51,6 @@ def _model_info():
 
     model_files = list(ENGINE_DIR.glob("*.pkl")) + list(ENGINE_DIR.glob("models/*.pkl")) + list(ENGINE_DIR.glob("models/v2/*.pkl"))
     has_model = len(model_files) > 0
-
-    # Test-set results of the research paper (scripts/data/build_model_metrics.py), and importances read from the served model itself
-    saved = {}
-    metrics_file = ENGINE_DIR / "data" / "v2" / "model_metrics.json"
-    if metrics_file.exists():
-        saved = json.loads(metrics_file.read_text(encoding="utf-8"))
-    benchmarks = saved.get("benchmarks", [])
-    principal = next((b for b in benchmarks if b["selected"]), None)  # the paper's main model
-    metrics = {k: principal[k] for k in ("accuracy", "precision", "recall", "f1", "roc")} if principal else None
-    metrics_available = principal is not None
 
     # SHAP
     shap_available = False
@@ -132,22 +123,10 @@ def _model_info():
 
     return {
         "target": "Does a 0.25° grid cell have a satellite-detected fire on a given day (yes/no)",
-        "benchmarks": benchmarks,
-        "test_set": saved.get("test_set", ""),
-        "paper": {k: saved.get(k) for k in ("paper_title", "dataset", "ci_note", "principal_model", "thresholds", "calibration", "ablation_reference_auc", "source", "built")},
-        "sensitivity": saved.get("sensitivity", []),
-        "served_model": saved.get("served_model"),
-        "lozo": saved.get("lozo", []),
-        "sampling": saved.get("sampling", []),
-        "ablation": saved.get("ablation", []),
-        "shap": saved.get("shap", []),
-        "monthly": saved.get("monthly", []),
         "model_loaded": has_model,
         "features": features,
         "risk_tiers": risk_tiers,
         "pipeline": pipeline,
-        "metrics_available": metrics_available,
-        "metrics": metrics,
         "shap_available": shap_available,
         "has_model_file": has_model,
         "rag_stats": rag_stats,

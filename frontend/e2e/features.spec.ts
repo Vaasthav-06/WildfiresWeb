@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mapReady, watch } from "./helpers";
+import { API, mapReady, watch } from "./helpers";
 
 test.use({ viewport: { width: 1366, height: 768 } });
 
@@ -172,17 +172,14 @@ test("land cover: change years and layers, filter patches, export", async ({ pag
   expect(problems).toEqual([]);
 });
 
-test("model metrics: all tabs, and the live model is kept apart from the paper's model", async ({ page }) => {
+test("model metrics: describes the live model, without the unpublished paper's title or results", async ({ page }) => {
   const problems = watch(page);
   await page.goto("/model-explanation");
-  await expect(page.getByText("0.840").first()).toBeVisible();
-  await page.getByRole("button", { name: "Live map model" }).click();
-  await expect(page.getByText(/live fire risk map uses an older model/)).toBeVisible();
-  await expect(page.getByText("0.819")).toBeVisible();
-  await page.getByRole("button", { name: "Extra checks" }).click();
-  await expect(page.getByText(/leave-one-zone-out/)).toBeVisible();
-  await page.getByRole("button", { name: "What drives the model" }).click();
-  await expect(page.getByText(/SHAP/)).toBeVisible();
+  await expect(page.getByText("How the map is made")).toBeVisible();
+  await expect(page.getByText("Risk bands on the map")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/paper|ROC-AUC|Forward Stack|Classifying Satellite/i, { useInnerText: true });
+  const body = await (await page.request.get(`${API}/api/v1/model-info`)).json();
+  for (const key of ["paper", "benchmarks", "served_model", "lozo"]) expect(body).not.toHaveProperty(key);
   expect(problems).toEqual([]);
 });
 

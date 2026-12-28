@@ -59,7 +59,6 @@ test("the unpublished research paper is not on the site", async ({ page }) => {
 test("model metrics: the bars can be seen on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/model-explanation");
-  await page.getByRole("button", { name: "What drives the model" }).click();
   const bar = page.locator("span.relative.h-5").first();
   await expect(bar).toBeVisible();
   expect((await bar.boundingBox())!.width).toBeGreaterThan(120);

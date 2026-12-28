@@ -86,7 +86,7 @@ export const HINDI: Record<string, string> = {
   "Opacity": "अपारदर्शिता", "Type": "प्रकार",
 
   // Model Metrics
-  "Model Metrics": "मॉडल मेट्रिक्स", "Paper results": "शोध पत्र के परिणाम", "Live map model": "लाइव मानचित्र मॉडल", "Extra checks": "अतिरिक्त जाँच", "What drives the model": "मॉडल किससे प्रभावित होता है",
+  "Model Metrics": "मॉडल मेट्रिक्स",
   "Could not load model information": "मॉडल की जानकारी लोड नहीं हो सकी",
 
   // Login and admin

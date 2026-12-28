@@ -18,7 +18,7 @@ export default function ModelInfo({ model, updated }: { model: RegionAnalysisRes
         ))}
       </dl>
       <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
-        This is the live map model, not the main model of the research paper. See <Link href="/model-explanation" className="underline decoration-slate-500 underline-offset-2 hover:text-slate-200">Model Metrics</Link>.
+        This is the model behind the live fire risk map. See <Link href="/model-explanation" className="underline decoration-slate-500 underline-offset-2 hover:text-slate-200">Model Metrics</Link>.
       </p>
     </DarkCard>
   );

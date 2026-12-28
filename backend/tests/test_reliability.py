@@ -341,6 +341,11 @@ class PublicInfoTests(unittest.TestCase):
         self.assertNotIn("every 3 hours", json.dumps(body))
         self.assertEqual(len(body["risk_tiers"]), 8)
 
+    def test_unpublished_paper_results_are_not_sent(self):
+        body = client.get("/api/v1/model-info").json()
+        for key in ("paper", "benchmarks", "sensitivity", "served_model", "test_set", "lozo", "sampling", "ablation", "shap", "monthly", "metrics"):
+            self.assertNotIn(key, body)
+
     def test_old_heatmap_is_explained(self):
         from backend.routers import heatmap
         with mock.patch.multiple(heatmap, _heatmap_cache=[{"lat": 20.0, "lon": 78.1, "risk": 50.0}],
