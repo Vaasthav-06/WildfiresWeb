@@ -10,7 +10,7 @@ import json
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from backend import settings
 from backend.middleware.auth_middleware import require_admin
 from backend.middleware.rate_limit import rate_limit
@@ -43,8 +43,8 @@ def _strict(sql: str, params: tuple = None) -> list[dict]:
 class ScanRequest(BaseModel):
     """Either two years (the default season of each is compared) or four exact dates."""
     zone_id: int
-    before_year: int = 2019
-    after_year: int = 2025
+    before_year: int = Field(2019, ge=1, le=9998)  # what a date can hold; validate_period explains the real limits
+    after_year: int = Field(2025, ge=1, le=9998)
     before_start: date | None = None
     before_end: date | None = None
     after_start: date | None = None
@@ -280,7 +280,7 @@ def get_zone_scans(zone_id: int):
 
 
 @router.get("/encroachment/{zone_id}")
-def detect_encroachment(zone_id: int, before_year: int = 2019, after_year: int = 2025,
+def detect_encroachment(zone_id: int, before_year: int = Query(2019, ge=2015, le=2100), after_year: int = Query(2025, ge=2015, le=2100),
                         _: dict = Depends(require_admin)):
     # Not used by any page; admin-only so it cannot spend the satellite quota. Its risk_level values are
     # fixed numbers per NDVI-change band, not a measured score.

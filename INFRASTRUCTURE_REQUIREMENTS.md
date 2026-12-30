@@ -1,11 +1,11 @@
 # Infrastructure Requirements (institute server)
 
-Last updated 16 Dec 2026. The numbers come from measurements on the development machine (Windows, 16 logical CPUs, 15 GB RAM) with the real data, the real model and the live Neon database. Values marked **(estimate)** were not measured and must be checked on the server (see "Still to measure").
+Last updated 30 Dec 2026 (newest measurements: section 10). The numbers come from measurements on the development machine (Windows, 16 logical CPUs, 15 GB RAM) with the real data, the real model and the live Neon database. Values marked **(estimate)** were not measured and must be checked on the server (see "Still to measure").
 
 ## 1. What runs on the server
 | Part | Container | Notes |
 |---|---|---|
-| Web pages | `frontend` (Next.js 16, Node 22) | prerendered pages, no server-side data fetching |
+| Web pages | `frontend` (Next.js 16, Node 24) | prerendered pages, no server-side data fetching |
 | API | `backend` (FastAPI, Python 3.12, one process) | model, heatmap reader, FIRMS feed, encroachment rasters, chatbot |
 | Reverse proxy | `nginx` | HTTPS, security headers, rate limits, `/api` → backend |
 | Certificates | `certbot` | Let's Encrypt renewal |
@@ -48,7 +48,7 @@ Without the chatbot (`RAG_ENABLED=0`) the backend needs about 340 MB less.
 | Out | `firms.modaps.eosdis.nasa.gov` | live fires (4 requests every 15 min) |
 | Out | `api.open-meteo.com` | weather for "Check a point" and reserve analysis |
 | Out | `identity.dataspace.copernicus.eu`, `sh.dataspace.copernicus.eu` | Sentinel-2 measurements |
-| Out | `raw.githubusercontent.com` | heatmap file (every 10 min) |
+| Out | `raw.githubusercontent.com` | heatmap file (every 10 min); if it does not arrive, the server makes the map itself from Open-Meteo |
 | Out | Neon host (`*.neon.tech`, port 5432) | database, **until the move** |
 | Out | `acme-v02.api.letsencrypt.org` | certificates |
 | Out (build only) | Docker Hub, PyPI, `download.pytorch.org`, npm registry, `huggingface.co`, `fonts.googleapis.com`/`fonts.gstatic.com` (the frontend build downloads the Inter font once) | building the images |
@@ -83,3 +83,6 @@ One `A` record (and `AAAA` if the server has IPv6) for the subdomain, pointing t
 
 ## 9. Measured in Docker (27 Dec 2026, Ubuntu 24.04 in WSL)
 Images: backend 1.66 GB (without the chatbot), frontend 452 MB. Memory: backend 193 MB at start and 407 MB after load, frontend 50 MB, Nginx 20 MB, PostGIS 86 MB. The satellite images (2.07 GB) are not needed on the server. The minimum server of section 3 (2 vCPU, 4 GB RAM, 40 GB disk) is enough for a small number of users.
+
+## 10. Measured with a crowd (30 Dec 2026, same Docker setup)
+500 visitors arriving within 5 seconds from one address get pages in 20 ms (p95) without an error, with the default limits (Nginx 1, frontend 1, backend 2 processor cores). At 1,000 Nginx reaches its processor limit and the limit per address refuses about 4 % of the requests; raise `NGINX_CPUS` to 2 if such crowds are expected. Highest memory: backend 361 MB, Nginx 83 MB, PostGIS 79 MB, frontend 66 MB. The network between the server and the visitors was not part of this test.

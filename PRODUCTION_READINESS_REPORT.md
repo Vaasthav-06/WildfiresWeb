@@ -2,7 +2,18 @@
 
 Date: 16 Dec 2026. Covers the audit (`PRODUCTION_AUDIT.md`), the fixes (`IMPLEMENTATION_PLAN.md`), the measurements (`TEST_REPORT.md`) and the server plan (`DEPLOYMENT_GUIDE.md`, `INFRASTRUCTURE_REQUIREMENTS.md`). Rule kept throughout: the current site (Vercel + Render + Neon) works unchanged by default; the institute server is switched on by settings only.
 
-## 0. Update of 27 Dec 2026 (read this first; the sections below are from 16 Dec)
+## 00. Update of 30 Dec 2026 (read this first)
+**Verdict: ready to install on the institute server.** The whole installation was rehearsed from an empty folder: install, crowd, breakdowns, updates, database move (`TEST_REPORT.md` section 10). One command does it: `deploy/server/scripts/deploy.sh` (`DEPLOYMENT_GUIDE.md` section B).
+
+| Still open, outside the code | Who |
+|---|---|
+| Server, subdomain, and the answers of `DEPLOYMENT_GUIDE.md` B1 | institute IT |
+| India map outline, non-commercial use of Open-Meteo, Esri map terms | institute |
+| First start with the real address and certificate, then a look at all pages | on the server |
+
+New: supported Nginx and Node versions; answers and files saved by Nginx; the site can use the institute's own certificate or stand behind its web server; watchdog; the server can make the daily map itself; containers that cannot change their own files. Known limits: one backend process; long explanations in English only; the existing service keys stay in use (owner's choice, 27 Dec 2026).
+
+## 0. Update of 27 Dec 2026 (the sections below are from 16 Dec)
 **Verdict: the software is ready to install on the institute server. The public launch is NOT READY** until the open points below are closed; none of them can be solved in the code.
 
 | Before the launch | Who |

@@ -1,0 +1,29 @@
+# NGINX_SITE=https (default): this server answers on ports 80 and 443 itself.
+# Certificate: Let's Encrypt, or the institute's own files (TLS_CERT and TLS_KEY in .env.server).
+
+# Port 80: certificate checks (Let's Encrypt) and a redirect to HTTPS.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name ${DOMAIN};
+    server_tokens off;
+
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://${DOMAIN}$request_uri; }
+}
+
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     ${TLS_CERT};
+    ssl_certificate_key ${TLS_KEY};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    include /etc/nginx/conf.d/site.inc;
+}

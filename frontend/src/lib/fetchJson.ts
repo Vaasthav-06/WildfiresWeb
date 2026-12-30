@@ -26,7 +26,7 @@ export async function fetchJson<T = unknown>(
       let detail = res.statusText;
       try {
         const body = await res.json();
-        if (body?.detail) detail = String(body.detail);
+        if (typeof body?.detail === "string") detail = body.detail; // a list here is for programmers, not visitors
       } catch {}
       throw new ApiError(detail || `Request failed (${res.status})`, res.status);
     }

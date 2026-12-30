@@ -1,7 +1,7 @@
 # Frontend image for the institute server. Build context: WILDFIRE_WEB/frontend.
 # NEXT_PUBLIC_API_URL is baked in at build time. Empty (default) = the API is on the same address
 # (https://<subdomain>/api/...), which Nginx forwards to the backend.
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 ARG NEXT_PUBLIC_API_URL=""
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} \
@@ -11,7 +11,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

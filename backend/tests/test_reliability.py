@@ -367,6 +367,13 @@ class PublicInfoTests(unittest.TestCase):
             heatmap._load_saved()                                    # ... starts from the saved file
             self.assertEqual(heatmap.current_points()[0], snap["points"])
 
+    def test_absurd_years_are_refused(self):
+        for year in (0, 9999, 2**31, 10**30):
+            r = client.post("/api/v1/monitoring/scan", json={"zone_id": 1, "before_year": year, "after_year": 2024})
+            self.assertEqual(r.status_code, 422, year)
+        r = client.post("/api/v1/monitoring/scan", json={"zone_id": 1, "before_year": 2012, "after_year": 2024})
+        self.assertIn("Sentinel-2 images start", r.json()["detail"])  # a sentence the page can show
+
     def test_periods_are_checked(self):
         for start, end in ((date(2010, 1, 1), date(2010, 2, 1)), (date(2024, 2, 1), date(2024, 1, 1)), (date(2020, 1, 1), date(2022, 1, 1))):
             with self.assertRaises(ValueError):

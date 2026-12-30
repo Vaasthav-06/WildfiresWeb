@@ -1,0 +1,10 @@
+# NGINX_SITE=behind-proxy: the institute's own web server handles HTTPS and forwards to this one over plain HTTP.
+# No certificate and no redirect here (a redirect would go round in circles). Set TRUSTED_PROXY, HTTP_PORT and
+# HTTPS_PORT in .env.server; the settings for the institute's web server are in DEPLOYMENT_GUIDE.md.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name ${DOMAIN};
+
+    include /etc/nginx/conf.d/site.inc;
+}

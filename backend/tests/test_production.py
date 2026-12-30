@@ -82,7 +82,7 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(r.status_code, 401)
 
     def test_forged_token_rejected(self):
-        from jose import jwt
+        import jwt
         forged = jwt.encode({"sub": "1", "role": "admin", "type": "access"}, "dev-secret-change-in-production",
                             algorithm="HS256")
         r = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})

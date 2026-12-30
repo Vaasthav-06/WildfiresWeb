@@ -31,3 +31,7 @@ data/backup_*/
 # institute server secrets and local backups
 deploy/server/.env.server
 backups/
+deploy/server/certs/*
+!deploy/server/certs/README.txt
+
+deploy/server/.previous_version

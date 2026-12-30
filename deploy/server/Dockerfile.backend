@@ -14,9 +14,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY deploy/server/requirements.server.txt deploy/server/requirements.rag.txt ./
+COPY deploy/server/requirements.server.txt deploy/server/constraints.server.txt deploy/server/requirements.rag.txt ./
 # xgboost brings a 300 MB graphics-card library that a normal server cannot use; it is removed again in the same step.
-RUN pip install -r requirements.server.txt && pip uninstall -y nvidia-nccl-cu12
+RUN pip install -r requirements.server.txt -c constraints.server.txt && pip uninstall -y nvidia-nccl-cu12
 
 # Chatbot packages and its language model: only with INSTALL_RAG=1 (needed for RAG_ENABLED=1).
 ARG INSTALL_RAG=0

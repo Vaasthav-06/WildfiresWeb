@@ -174,3 +174,59 @@ A real certificate and domain, the institute's network and server, other browser
 
 ### Not tested
 A new real Copernicus comparison, real phones, other browsers, the new GitHub job on GitHub, the rebuilt Docker images with the updated packages, database pages under load.
+
+## 10. Server rehearsal (30 Dec 2026)
+The server setup was installed from an empty folder in Docker (Ubuntu 24.04 in WSL, development computer) with the new `deploy.sh`, a self-signed certificate and test data. The install used the real NASA FIRMS, Open-Meteo and GitHub; the crowd and breakdown tests used stand-ins.
+
+### Automated checks
+| Check | Result |
+|---|---|
+| Backend tests | **96, all pass** (12 new, most in `backend/tests/test_server_setup.py`) |
+| Browser tests on the production build | **47, all pass** |
+| The same feature and page tests through the server's Nginx (HTTPS, security policy, saved answers) | 43, all pass (3 needed `https://localhost`, because the test program cannot look up `wildfire.localhost`) |
+| Security policy on 9 pages | nothing blocked, no failed request; pages ready after 59 to 724 ms |
+| Packages | npm: 14 weaknesses in developer tools, now 0 (the site's own packages: 0 before and after). Python: `python-jose` replaced by PyJWT. Left: one advisory for `pillow` without a fix, in a function the site does not use |
+| 613 requests with odd or hostile input | one fault: an absurd year gave error 500; fixed. No private file, API page or error detail can be read |
+
+### A crowd from one address (all visitors within 5 seconds, then 2 to 6 seconds between pages)
+Slowest 5 % of requests (p95), Nginx, frontend and backend with the processor limits of the server:
+
+| | 200 visitors before | 200 after | 500 after | 1,000 after |
+|---|---|---|---|---|
+| Page | 7,034 ms | 6 ms | 20 ms | 1,094 ms |
+| Scripts | 9,284 ms | 3 ms | 4 ms | 695 ms |
+| Map files | 283 ms | 2 ms | 2 ms | 506 ms |
+| Data | 64 ms | 6 ms | 6 ms | 601 ms |
+| Refused or failed | 0 | 0 | 0 | 1,551 of 34,958 (limit per address) |
+
+Cause of the old waits: the page server compressed the same files again for every visitor. Nginx now keeps them, and keeps answers that are the same for everybody for 30 seconds. In the "after" runs 1 in 4 visitors to the map checks a point (before: every one), so whole-page times are not compared. "Check a point" can do about 58 a second.
+
+### Breakdowns
+| What was broken | Result |
+|---|---|
+| Backend killed | back after 4.8 s; the map kept working from saved answers |
+| Backend frozen | found after 104 s, the watchdog restarted it, back 4.3 s later |
+| Frontend stopped | visitors see "The site is starting again" |
+| Database stopped | database pages say so at once, others work; back by itself after 9.6 s |
+| All parts restarted | back after 2.9 s |
+| GitHub does not deliver the daily map | the server built it itself (1,115 of 1,115 places, stand-in weather) |
+
+### Updates, database move, other web server
+| Test | Result |
+|---|---|
+| Normal update with a visitor on the site | about 4 s with some errors (9 s when the Nginx files change too) |
+| Update with a version that cannot start | found before the switch: 0 errors for the visitor |
+| Going back by hand | works |
+| Move from an outside database to the server's own, repeated a second time | row counts equal; refuses to overwrite a database in use |
+| Backup and restore into an empty database | row counts equal |
+| Behind another web server (guide B7) | works; two visitors have separate limits |
+
+### Faults found by the rehearsal and fixed
+1. Nginx 1.28 gets no security fixes since April 2026: now 1.30. Node 22 ends in April 2027: now 24.
+2. After an update Nginx used the old container's address for up to 10 seconds, so the site test could fail for a good version.
+3. The certificate was read again only through a job somebody had to set up; now Nginx does it twice a day.
+4. A failed Let's Encrypt try left the server without any certificate.
+5. Page files allowed shared caches to keep them for a year; a proxy could have shown an old version after an update.
+
+### Not tested
+A real domain with a Let's Encrypt certificate, the institute's network, a network that needs a proxy (guide B8), real phones, a real Copernicus measurement on the server.

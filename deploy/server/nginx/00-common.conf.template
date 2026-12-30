@@ -1,0 +1,32 @@
+# Settings shared by both ways of running (https.conf.template and behind-proxy.conf.template).
+# The nginx image fills ${NAMES IN BRACES} from the environment at start; Nginx's own $variables are left as they are.
+
+# --- The visitor's real address (used for all limits) ---
+# Without another web server in front, Nginx sees it directly and TRUSTED_PROXY stays 127.0.0.1 (no effect).
+# Behind the institute's web server every request comes from that server: only then its X-Forwarded-For is believed.
+set_real_ip_from ${TRUSTED_PROXY};
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+map $http_x_forwarded_proto $visitor_scheme { default $scheme; https https; }
+
+# --- Limits per address ---
+# A whole campus can share one public address, so the general limit leaves room for a full class opening the site at once.
+limit_req_zone $binary_remote_addr zone=api:10m        rate=200r/s;
+limit_req_zone $binary_remote_addr zone=login:10m      rate=10r/m;
+limit_req_zone $binary_remote_addr zone=satellite:10m  rate=20r/m;
+limit_req_zone $binary_remote_addr zone=chat:10m       rate=60r/m;
+limit_req_status 429;
+
+# --- Saved answers ---
+# api:   answers that are the same for every visitor are kept for 30 seconds, so a crowd costs the backend one request.
+#        An answer nobody asked for during 2 minutes is deleted, so nobody is ever shown an old one.
+# files: scripts, map and land cover files, already compressed.
+proxy_cache_path /var/cache/nginx/api   levels=1:2 keys_zone=api_cache:5m  max_size=50m  inactive=2m use_temp_path=off;
+proxy_cache_path /var/cache/nginx/files levels=1:2 keys_zone=file_cache:5m max_size=300m inactive=7d use_temp_path=off;
+
+# --- The containers ---
+# Docker's own name server: a container gets a new address when it is replaced by an update. "resolve" makes
+# Nginx notice that within 2 seconds instead of sending visitors to the old address.
+resolver 127.0.0.11 valid=2s ipv6=off;
+upstream wildfire_backend  { zone wildfire_backend 64k;  server backend:8000 resolve;  keepalive 32; }
+upstream wildfire_frontend { zone wildfire_frontend 64k; server frontend:3000 resolve; keepalive 32; }

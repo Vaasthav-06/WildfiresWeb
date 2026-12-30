@@ -1,7 +1,7 @@
 import logging
 import bcrypt
+import jwt
 from datetime import datetime, timedelta, timezone
-from jose import jwt, JWTError
 from backend import settings
 from backend.services.database import execute, execute_returning, execute_strict, query_strict
 
@@ -18,6 +18,11 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode(), hashed.encode())
+
+
+# Checked when the e-mail address is unknown, so that the answer takes as long as for a known one (otherwise the
+# time would tell a stranger which addresses have an account).
+_NO_USER_HASH = hash_password("no such user")
 
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -47,7 +52,7 @@ def decode_token(token: str, expected_type: str = "access") -> dict | None:
     """Payload of a valid token of the expected type ("access" or "refresh"), else None."""
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except JWTError:
+    except jwt.InvalidTokenError:
         return None
     if payload.get("type") != expected_type:
         return None
@@ -60,13 +65,9 @@ def authenticate_user(email: str, password: str) -> dict | None:
         "SELECT id, email, role, full_name, password_hash, is_active, created_at, last_login FROM users WHERE email = %s",
         (email.lower().strip(),),
     )
-    if not rows:
-        return None
-
-    user = rows[0]
-    if not user["is_active"]:
-        return None
-    if not verify_password(password, user["password_hash"]):
+    user = rows[0] if rows else None
+    password_ok = verify_password(password, user["password_hash"] if user else _NO_USER_HASH)
+    if user is None or not user["is_active"] or not password_ok:
         return None
 
     execute(

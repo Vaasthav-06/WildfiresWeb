@@ -40,6 +40,11 @@ SNAPSHOT_URL = os.environ.get("HEATMAP_SNAPSHOT_URL", "")
 SNAPSHOT_POLL_SECONDS = 600
 if SNAPSHOT_URL:
     MAX_STALE_SECONDS = max(MAX_STALE_SECONDS, 43200)  # built every 6 h, and scheduled runs can be late
+# Safety net for a server with its own address (0 = off): when the published map of the day has not arrived this many
+# hours after midnight UTC (GitHub down, or its schedule switched off), the server builds the map itself.
+SELF_BUILD_AFTER_HOURS = int(os.environ.get("HEATMAP_SELF_BUILD_AFTER_HOURS") or "0")
+SELF_BUILD_RETRY_SECONDS = 6 * 3600  # one try asks for ~1,100 places; at most 3 a day stay within Open-Meteo's 10,000
+_next_self_build = 0.0
 
 # The last heatmap built from real weather is kept on disk, so a restart shows real data (with its time).
 _CACHE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "cache" / "heatmap.json"
@@ -208,9 +213,33 @@ def _seconds_until_new_weather() -> float:
     return hour.timestamp() + 36 * 3600 + 600 - time.time() if current else 0
 
 
+def _self_build_due() -> bool:
+    """True when today's map should have been published by now, is not held, and the last own try is long enough ago."""
+    if SELF_BUILD_AFTER_HOURS <= 0 or time.time() < _next_self_build:
+        return False
+    from wildfire_engine.weather.client import model_weather_time
+    midnight = model_weather_time().timestamp() + 12 * 3600
+    return time.time() >= midnight + SELF_BUILD_AFTER_HOURS * 3600 and _seconds_until_new_weather() == 0
+
+
+def _follow_snapshot() -> int:
+    """One round of reading the published map. Returns the seconds to wait before the next round."""
+    global _next_self_build
+    have = _load_snapshot()
+    if _self_build_due():
+        _next_self_build = time.time() + SELF_BUILD_RETRY_SECONDS
+        logger.warning("Today's heatmap was not published; building it here")
+        have = _refresh_cache() or have
+    return SNAPSHOT_POLL_SECONDS if have else 60
+
+
 def _background_worker():
     while SNAPSHOT_URL:
-        time.sleep(SNAPSHOT_POLL_SECONDS if _load_snapshot() else 60)
+        try:
+            time.sleep(_follow_snapshot())
+        except Exception as e:  # this thread must survive anything
+            logger.warning(f"Heatmap worker: {e}")
+            time.sleep(60)
     # A heatmap saved by the last run that is still recent is shown as it is; the first refresh waits
     # until it is due, so a restart does not ask Open-Meteo for ~1,100 places again.
     failures = 0
